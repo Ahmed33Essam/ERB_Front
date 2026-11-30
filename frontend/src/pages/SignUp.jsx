@@ -33,31 +33,31 @@ export default function SignUp() {
         <p className="text-sm text-gray-500">Get started with DEFAULT for your business</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4 animate-stagger">
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <div className="relative group">
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
               <input
                 type="text"
                 placeholder="Your full name"
                 value={form.fullName}
                 onChange={update('fullName')}
-                className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-colors bg-white placeholder:text-gray-400"
+                className="input-field pl-9"
               />
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <div className="relative group">
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
               <input
                 type="email"
                 placeholder="your@email.com"
                 value={form.email}
                 onChange={update('email')}
-                className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-colors bg-white placeholder:text-gray-400"
+                className="input-field pl-9"
               />
             </div>
           </div>
@@ -66,27 +66,27 @@ export default function SignUp() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Company Name</label>
-            <div className="relative">
-              <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <div className="relative group">
+              <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
               <input
                 type="text"
                 placeholder="Your company"
                 value={form.companyName}
                 onChange={update('companyName')}
-                className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-colors bg-white placeholder:text-gray-400"
+                className="input-field pl-9"
               />
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Username</label>
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <div className="relative group">
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
               <input
                 type="text"
                 placeholder="Choose username"
                 value={form.username}
                 onChange={update('username')}
-                className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-colors bg-white placeholder:text-gray-400"
+                className="input-field pl-9"
               />
             </div>
           </div>
@@ -94,19 +94,19 @@ export default function SignUp() {
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-          <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <div className="relative group">
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
             <input
               type={showPassword ? 'text' : 'password'}
               placeholder="Create a strong password"
               value={form.password}
               onChange={update('password')}
-              className="w-full pl-9 pr-10 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-colors bg-white placeholder:text-gray-400"
+              className="input-field pl-9 pr-10"
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
             >
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -115,19 +115,19 @@ export default function SignUp() {
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Confirm Password</label>
-          <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <div className="relative group">
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
             <input
               type={showConfirm ? 'text' : 'password'}
               placeholder="Confirm your password"
               value={form.confirmPassword}
               onChange={update('confirmPassword')}
-              className="w-full pl-9 pr-10 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-colors bg-white placeholder:text-gray-400"
+              className="input-field pl-9 pr-10"
             />
             <button
               type="button"
               onClick={() => setShowConfirm(!showConfirm)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
             >
               {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -137,8 +137,8 @@ export default function SignUp() {
         <label className="flex items-start gap-2 cursor-pointer">
           <div
             onClick={() => setAgreed(!agreed)}
-            className={`w-4 h-4 mt-0.5 rounded border-2 flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-              agreed ? 'bg-teal-500 border-teal-500' : 'border-gray-300'
+            className={`w-4 h-4 mt-0.5 rounded border-2 flex items-center justify-center shrink-0 transition-all duration-200 cursor-pointer ${
+              agreed ? 'bg-teal-500 border-teal-500 scale-110' : 'border-gray-300 hover:border-teal-400'
             }`}
           >
             {agreed && (
@@ -149,15 +149,15 @@ export default function SignUp() {
           </div>
           <span className="text-sm text-gray-500">
             I agree to the{' '}
-            <span className="text-teal-600 hover:text-teal-700 cursor-pointer font-medium">Terms of Service</span>
+            <span className="text-teal-600 hover:text-teal-700 cursor-pointer font-medium transition-colors">Terms of Service</span>
             {' '}and{' '}
-            <span className="text-teal-600 hover:text-teal-700 cursor-pointer font-medium">Privacy Policy</span>
+            <span className="text-teal-600 hover:text-teal-700 cursor-pointer font-medium transition-colors">Privacy Policy</span>
           </span>
         </label>
 
         <button
           type="submit"
-          className="w-full py-2.5 bg-gradient-to-r from-teal-600 to-cyan-500 text-white font-semibold rounded-lg hover:from-teal-700 hover:to-cyan-600 transition-all shadow-md shadow-teal-500/20 flex items-center justify-center gap-2"
+          className="w-full py-2.5 btn-primary flex items-center justify-center gap-2"
         >
           <UserPlus className="w-4 h-4" />
           Create Account
@@ -166,7 +166,7 @@ export default function SignUp() {
 
       <p className="text-center text-sm text-gray-500 mt-5">
         Already have an account?{' '}
-        <Link to="/" className="text-teal-600 hover:text-teal-700 font-medium">
+        <Link to="/" className="text-teal-600 hover:text-teal-700 font-medium transition-colors">
           Sign In
         </Link>
       </p>
