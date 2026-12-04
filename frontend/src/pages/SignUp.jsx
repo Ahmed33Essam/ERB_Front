@@ -4,6 +4,8 @@ import { Eye, EyeOff, User, Lock, Mail, Building2, UserPlus } from 'lucide-react
 import AuthLayout from '../components/AuthLayout';
 import Logo from '../components/Logo';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { errorText } from '../lib/api';
 
 export default function SignUp() {
   const [showPassword, setShowPassword] = useState(false);
@@ -12,12 +14,35 @@ export default function SignUp() {
   const [form, setForm] = useState({
     fullName: '', email: '', companyName: '', username: '', password: '', confirmPassword: '',
   });
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { signup } = useAuth();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    navigate('/dashboard');
+    if (form.password !== form.confirmPassword) {
+      setError(t.passwordsDontMatch);
+      return;
+    }
+    setError('');
+    setSubmitting(true);
+    try {
+      await signup({
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        companyName: form.companyName.trim(),
+        username: form.username.trim(),
+        password: form.password,
+        confirmPassword: form.confirmPassword,
+      });
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const update = (field) => (e) => setForm({ ...form, [field]: e.target.value });
@@ -110,9 +135,17 @@ export default function SignUp() {
           </span>
         </label>
 
-        <button type="submit" className="w-full py-2.5 btn-primary flex items-center justify-center gap-2">
+        {error && (
+          <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</div>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full py-2.5 btn-primary flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+        >
           <UserPlus className="w-4 h-4" />
-          {t.createAccount}
+          {submitting ? t.creatingAccount : t.createAccount}
         </button>
       </form>
 

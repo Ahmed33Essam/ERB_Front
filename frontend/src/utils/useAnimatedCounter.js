@@ -1,32 +1,33 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-export function useAnimatedCounter(end, duration = 1200) {
+// Counts up to a value. It also follows the value when it changes, which matters on pages where
+// the numbers arrive from the API after the first render.
+export function useAnimatedCounter(end, duration = 900) {
+  const target = Number(end) || 0;
   const [count, setCount] = useState(0);
   const ref = useRef(null);
-  const started = useRef(false);
+  const current = useRef(0);
+  const frame = useRef(0);
 
   useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !started.current) {
-          started.current = true;
-          const start = 0;
-          const startTime = performance.now();
-          const animate = (now) => {
-            const elapsed = now - startTime;
-            const progress = Math.min(elapsed / duration, 1);
-            const eased = 1 - Math.pow(1 - progress, 3);
-            setCount(Math.round(start + (end - start) * eased));
-            if (progress < 1) requestAnimationFrame(animate);
-          };
-          requestAnimationFrame(animate);
-        }
-      },
-      { threshold: 0.3 }
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [end, duration]);
+    const from = current.current;
+    cancelAnimationFrame(frame.current);
+    if (from === target) {
+      setCount(target);
+      return undefined;
+    }
+    const startTime = performance.now();
+    const step = (now) => {
+      const progress = Math.min((now - startTime) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const value = Math.round(from + (target - from) * eased);
+      current.current = value;
+      setCount(value);
+      if (progress < 1) frame.current = requestAnimationFrame(step);
+    };
+    frame.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame.current);
+  }, [target, duration]);
 
   return { count, ref };
 }

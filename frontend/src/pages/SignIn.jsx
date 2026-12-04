@@ -1,20 +1,35 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, User, Lock, LogIn } from 'lucide-react';
 import AuthLayout from '../components/AuthLayout';
 import Logo from '../components/Logo';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { errorText } from '../lib/api';
 
 export default function SignIn() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const location = useLocation();
+  const { t, lang } = useLanguage();
+  const { login } = useAuth();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    navigate('/dashboard');
+    setError('');
+    setSubmitting(true);
+    try {
+      await login(form.username.trim(), form.password, rememberMe);
+      navigate(location.state?.from || '/dashboard', { replace: true });
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -84,12 +99,17 @@ export default function SignIn() {
           </Link>
         </div>
 
+        {error && (
+          <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</div>
+        )}
+
         <button
           type="submit"
-          className="w-full py-2.5 btn-primary flex items-center justify-center gap-2"
+          disabled={submitting}
+          className="w-full py-2.5 btn-primary flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <LogIn className="w-4 h-4" />
-          {t.signIn}
+          {submitting ? t.signingIn : t.signIn}
         </button>
       </form>
 

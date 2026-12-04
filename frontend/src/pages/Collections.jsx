@@ -1,51 +1,117 @@
-import { useState } from 'react';
-import { Plus, Download } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, Download, RefreshCw } from 'lucide-react';
 import Modal from '../components/Modal';
 import Toast from '../components/Toast';
+import NewCollectionForm from '../components/NewCollectionForm';
+import NewSupplierPaymentForm from '../components/NewSupplierPaymentForm';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
+import { fmtAmount } from '../lib/money';
 import { exportToCSV } from '../utils/exportCSV';
-
-const customerCollections = [
-  { id: 1, receiptNo: 'COL-0001', date: '2026-11-28', customer: '[Customer name 1]', amountPaid: 4250.00, currency: 'USD', rate: 920, appliedToDebt: 4250.00, cashbox: 'USD Cashbox' },
-  { id: 2, receiptNo: 'COL-0002', date: '2026-11-27', customer: '[Customer name 3]', amountPaid: 2340000, currency: 'Kz', rate: 1, appliedToDebt: 2340000, cashbox: 'Kz Cashbox' },
-  { id: 3, receiptNo: 'COL-0003', date: '2026-11-26', customer: '[Customer name 5]', amountPaid: 5000.00, currency: 'USD', rate: 920, appliedToDebt: 5000.00, cashbox: 'USD Cashbox' },
-  { id: 4, receiptNo: 'COL-0004', date: '2026-11-25', customer: '[Customer name 6]', amountPaid: 450000, currency: 'Kz', rate: 1, appliedToDebt: 450000, cashbox: 'Kz Cashbox' },
-  { id: 5, receiptNo: 'COL-0005', date: '2026-11-24', customer: '[Customer name 2]', amountPaid: 8000.00, currency: 'USD', rate: 920, appliedToDebt: 8000.00, cashbox: 'USD Cashbox' },
-];
-
-const supplierPaymentsList = [
-  { id: 1, receiptNo: 'PAY-0001', date: '2026-11-28', supplier: '[Supplier name 1]', amountPaid: 25000.00, currency: 'USD', rate: 920, appliedToDebt: 25000.00, cashbox: 'USD Cashbox' },
-  { id: 2, receiptNo: 'PAY-0002', date: '2026-11-25', supplier: '[Supplier name 2]', amountPaid: 12500.00, currency: 'USD', rate: 920, appliedToDebt: 12500.00, cashbox: 'USD Cashbox' },
-  { id: 3, receiptNo: 'PAY-0003', date: '2026-11-23', supplier: '[Supplier name 4]', amountPaid: 850000, currency: 'Kz', rate: 1, appliedToDebt: 850000, cashbox: 'Kz Cashbox' },
-];
 
 export default function Collections() {
   const [tab, setTab] = useState('collections');
+  const [params, setParams] = useSearchParams();
+  const [presetCustomer, setPresetCustomer] = useState(params.get('customer') || '');
+  const [lastReceipt, setLastReceipt] = useState(null);
   const [modal, setModal] = useState(false);
-  const [toast, setToast] = useState(false);
-  const { t } = useLanguage();
+  const [toast, setToast] = useState('');
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [cashboxes, setCashboxes] = useState({});
+  const [paidOut, setPaidOut] = useState({ usd: 0, kz: 0 });
+  const { t, lang } = useLanguage();
 
-  const data = tab === 'collections' ? customerCollections : supplierPaymentsList;
+  // Collections carry the cashbox id only, so the name comes from the cashbox list.
+  useEffect(() => {
+    api.get('/cashboxes')
+      .then((res) => {
+        const map = {};
+        (res.data || []).forEach((b) => { map[b.id] = b.name; });
+        setCashboxes(map);
+      })
+      .catch(() => { /* names fall back to a dash */ });
+  }, []);
+
+  // Opening this page from a customer ("Collect payment") starts the form for that customer.
+  useEffect(() => {
+    const wanted = params.get('customer');
+    if (wanted) { setPresetCustomer(wanted); setTab('collections'); setModal(true); }
+  }, [params]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      if (tab === 'collections') {
+        const res = await api.get('/collections');
+        setRows(res.data || []);
+        setTotal(res.total ?? (res.data || []).length);
+      } else {
+        const res = await api.get('/supplier-payments');
+        setRows(res.data || []);
+        setTotal(res.total ?? (res.data || []).length);
+        setPaidOut({ usd: res.totals?.usd || 0, kz: res.totals?.kz || 0 });
+      }
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setLoading(false);
+    }
+  }, [tab, lang]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const collected = rows.reduce(
+    (acc, r) => {
+      if (tab !== 'collections' || r.rawStatus !== 'POSTED') return acc;
+      if (r.currency === 'USD') acc.usd += Number(r.amount || 0);
+      else acc.kz += Number(r.amount || 0);
+      return acc;
+    },
+    { usd: 0, kz: 0 },
+  );
+
+  const displayRows = rows.map((r) => ({
+    id: r.id,
+    number: r.number,
+    // Collections answer a day string; supplier payments answer a full timestamp.
+    date: r.date ? String(r.date).slice(0, 10) : '',
+    party: tab === 'collections' ? r.customer : r.supplier,
+    amount: r.amount,
+    currency: r.currency,
+    rate: r.rate,
+    applied: tab === 'collections' ? r.appliedAmount : r.settledAmount,
+    cashbox: tab === 'collections' ? (cashboxes[r.cashboxId] || '—') : (r.cashbox || '—'),
+    status: r.status,
+  }));
 
   const columns = [
-    { header: t.receiptNo, accessor: 'receiptNo' },
+    { header: t.receiptNo, accessor: 'number' },
     { header: t.date, accessor: 'date' },
-    { header: tab === 'collections' ? t.customer : t.supplier, accessor: tab === 'collections' ? 'customer' : 'supplier' },
-    { header: t.amountPaid, accessor: 'amountPaid' },
+    { header: tab === 'collections' ? t.customer : t.supplier, accessor: 'party' },
+    { header: t.amountPaid, accessor: 'amount' },
     { header: t.rate, accessor: 'rate' },
-    { header: t.appliedToDebt, accessor: 'appliedToDebt' },
+    { header: t.appliedToDebt, accessor: 'applied' },
     { header: t.cashbox, accessor: 'cashbox' },
   ];
+
+  const handleExport = () => {
+    exportToCSV(displayRows, columns, tab === 'collections' ? 'collections' : 'supplier-payments');
+    setToast(t.exportSuccess);
+  };
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between opacity-0 animate-slide-up">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold text-gray-900">{t.collectionsPayments}</h1>
-          <span className="text-xs text-gray-400 border border-dashed border-gray-300 rounded px-2 py-0.5">{t.sampleData}</span>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => { exportToCSV(data, columns, 'collections'); setToast(true); }} className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+          <button onClick={handleExport} className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
             <Download className="w-4 h-4" />
             Excel
           </button>
@@ -60,19 +126,19 @@ export default function Collections() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 opacity-0 animate-slide-up" style={{ animationDelay: '0.05s' }}>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.totalCollected}</div>
-          <div className="text-2xl font-bold text-emerald-600"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>17,250.00</div>
+          <div className="text-2xl font-bold text-emerald-600"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>{fmtAmount(tab === 'collections' ? collected.usd : 0)}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover border-l-2 border-l-teal-400">
           <div className="text-sm text-gray-500 mb-1">{t.totalCollected}</div>
-          <div className="text-2xl font-bold text-emerald-600"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span>2,790,000</div>
+          <div className="text-2xl font-bold text-emerald-600"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span>{fmtAmount(tab === 'collections' ? collected.kz : 0)}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.totalPaidOut}</div>
-          <div className="text-2xl font-bold text-red-600"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>37,500.00</div>
+          <div className="text-2xl font-bold text-red-600"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>{fmtAmount(tab === 'payments' ? paidOut.usd : 0)}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.totalPaidOut}</div>
-          <div className="text-2xl font-bold text-red-600"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span>850,000</div>
+          <div className="text-2xl font-bold text-red-600"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span>{fmtAmount(tab === 'payments' ? paidOut.kz : 0)}</div>
         </div>
       </div>
 
@@ -107,64 +173,81 @@ export default function Collections() {
             </tr>
           </thead>
           <tbody>
-            {data.map(row => (
-              <tr key={row.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors cursor-pointer">
-                <td className="py-3 px-4">
-                  <span className="text-teal-600 font-medium">{row.receiptNo}</span>
+            {error ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-red-600">
+                  <div className="flex items-center justify-center gap-2">
+                    {error}
+                    <button onClick={load} className="inline-flex items-center gap-1 font-medium text-teal-600">
+                      <RefreshCw className="w-3.5 h-3.5" /> {t.retry}
+                    </button>
+                  </div>
                 </td>
-                <td className="py-3 px-4 text-gray-600">{row.date}</td>
-                <td className="py-3 px-4 text-gray-700">{row.customer || row.supplier}</td>
-                <td className="text-right py-3 px-4 tabular-nums font-medium text-gray-900">
-                  <span className="text-xs text-gray-400 mr-1">{row.currency}</span>
-                  {row.amountPaid.toLocaleString('en-US', row.currency === 'USD' ? { minimumFractionDigits: 2 } : {})}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-500">{row.rate}</td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
-                  <span className="text-xs text-gray-400 mr-1">{row.currency}</span>
-                  {row.appliedToDebt.toLocaleString('en-US', row.currency === 'USD' ? { minimumFractionDigits: 2 } : {})}
-                </td>
-                <td className="py-3 px-4 text-gray-500">{row.cashbox}</td>
               </tr>
-            ))}
+            ) : loading ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center">
+                  <span className="inline-block w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+                </td>
+              </tr>
+            ) : displayRows.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-gray-400">{t.noData}</td>
+              </tr>
+            ) : (
+              displayRows.map((row) => (
+                <tr key={row.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                  <td className="py-3 px-4">
+                    <span className="text-teal-600 font-medium">{row.number}</span>
+                  </td>
+                  <td className="py-3 px-4 text-gray-600">{row.date}</td>
+                  <td className="py-3 px-4 text-gray-700">{row.party || '—'}</td>
+                  <td className="text-right py-3 px-4 tabular-nums font-medium text-gray-900">
+                    <span className="text-xs text-gray-400 mr-1">{row.currency}</span>
+                    {fmtAmount(row.amount)}
+                  </td>
+                  <td className="text-right py-3 px-4 tabular-nums text-gray-500">{row.rate ?? '—'}</td>
+                  <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                    <span className="text-xs text-gray-400 mr-1">{row.currency}</span>
+                    {fmtAmount(row.applied)}
+                  </td>
+                  <td className="py-3 px-4 text-gray-500">{row.cashbox}</td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
         <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 text-sm text-gray-500">
-          <span>{t.showing} 1–{data.length} {t.of} {data.length}</span>
-          <div className="flex items-center gap-1">
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">{t.prev}</button>
-            <button className="px-3 py-1 rounded-lg bg-navy-900 text-white font-medium">1</button>
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">{t.next}</button>
-          </div>
+          <span>{t.showing} {displayRows.length} {t.of} {total}</span>
         </div>
       </div>
 
-      <Modal open={modal} onClose={() => setModal(false)} title={tab === 'collections' ? t.newCollection : t.newPayment}>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{tab === 'collections' ? t.customer : t.supplier} *</label>
-            <select className="input-field">
-              <option>{tab === 'collections' ? '[Customer name 1]' : '[Supplier name 1]'}</option>
-              <option>{tab === 'collections' ? '[Customer name 2]' : '[Supplier name 2]'}</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.amount} *</label>
-              <input type="text" placeholder="0.00" className="input-field" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.cashbox}</label>
-              <select className="input-field">
-                <option>{t.usdCashbox}</option>
-                <option>{t.kzCashbox}</option>
-              </select>
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 italic">{t.formComingSoon}</p>
-        </div>
+      <Modal open={modal} onClose={() => setModal(false)} title={tab === 'collections' ? t.newCollection : t.newPayment} footer={false}>
+        {tab === 'collections' ? (
+          <NewCollectionForm
+            customerId={presetCustomer}
+            onSaved={(res) => {
+              setModal(false);
+              setPresetCustomer('');
+              setParams({}, { replace: true });
+              setLastReceipt(res && res.data ? res.data : null);
+              setToast(res && res.data ? `${res.data.number} — ${res.data.amount} ${res.data.currency}` : 'Saved');
+              load();
+            }}
+          />
+        ) : (
+          <NewSupplierPaymentForm
+            onSaved={(res) => {
+              setModal(false);
+              setLastReceipt(res && res.data ? res.data : null);
+              setToast(res && res.data ? `${res.data.number} — ${res.data.amount} ${res.data.currency}` : 'Saved');
+              load();
+            }}
+          />
+        )}
       </Modal>
 
-      <Toast message={t.exportSuccess} show={toast} onClose={() => setToast(false)} />
+      <Toast message={toast} show={!!toast} onClose={() => setToast('')} />
     </div>
   );
 }

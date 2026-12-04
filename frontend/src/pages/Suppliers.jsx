@@ -1,18 +1,16 @@
-import { useState } from 'react';
-import { Plus, Download, ChevronRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus, Download, RefreshCw } from 'lucide-react';
 import Modal from '../components/Modal';
 import Toast from '../components/Toast';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
+import { fmtAmount } from '../lib/money';
 import { exportToCSV } from '../utils/exportCSV';
+import NewSupplierForm from '../components/NewSupplierForm';
 
-const suppliers = [
-  { id: 1, name: '[Supplier name 1]', type: 'External', currency: 'USD', phone: '+86 20 8765 4321', weOwe: 45000.00, lastActivity: '2026-11-28' },
-  { id: 2, name: '[Supplier name 2]', type: 'External', currency: 'USD', phone: '+971 4 567 8901', weOwe: 12500.00, lastActivity: '2026-11-27' },
-  { id: 3, name: '[Supplier name 3]', type: 'External', currency: 'USD', phone: '+90 212 345 6789', weOwe: 8200.00, lastActivity: '2026-11-26' },
-  { id: 4, name: '[Supplier name 4]', type: 'Local', currency: 'Kz', phone: '+244 923 111 222', weOwe: 2500000, lastActivity: '2026-11-25' },
-  { id: 5, name: '[Supplier name 5]', type: 'External', currency: 'USD', phone: '+91 22 2345 6789', weOwe: 3400.00, lastActivity: '2026-11-24' },
-  { id: 6, name: '[Supplier name 6]', type: 'Local', currency: 'Kz', phone: '+244 912 333 444', weOwe: 850000, lastActivity: '2026-11-23' },
-];
+// The API stores the supplier type as LOCAL / EXTERNAL; the screen shows Local / External.
+const typeLabel = (value) => String(value || '').toUpperCase() === 'LOCAL' ? 'Local' : 'External';
 
 const typeBadge = {
   Local: 'bg-teal-50 text-teal-700',
@@ -24,15 +22,61 @@ export default function Suppliers() {
   const [toast, setToast] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
-  const { t } = useLanguage();
+  const [currencyFilter, setCurrencyFilter] = useState('All');
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const { t, lang } = useLanguage();
 
-  let filtered = suppliers;
-  if (searchQuery.trim()) {
-    const q = searchQuery.toLowerCase();
-    filtered = filtered.filter(s => s.name.toLowerCase().includes(q) || s.phone.includes(q));
-  }
-  if (typeFilter !== 'All') filtered = filtered.filter(s => s.type === typeFilter);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/suppliers');
+      setRows(res.data || []);
+      setTotal(res.total ?? (res.data || []).length);
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setLoading(false);
+    }
+  }, [lang]);
 
+  useEffect(() => { load(); }, [load]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rows.filter((s) => {
+      const type = typeLabel(s.type);
+      if (q && !(`${s.name || ''} ${s.phone || ''} ${s.code || ''}`.toLowerCase().includes(q))) return false;
+      if (typeFilter !== 'All' && type !== typeFilter) return false;
+      if (currencyFilter !== 'All' && s.defaultCurrency !== currencyFilter) return false;
+      return true;
+    });
+  }, [rows, searchQuery, typeFilter, currencyFilter]);
+
+  const stats = useMemo(() => rows.reduce((acc, s) => {
+    acc.usd += Number(s.balanceUsd || 0);
+    acc.kz += Number(s.balanceKz || 0);
+    if (typeLabel(s.type) === 'Local') acc.local += 1; else acc.external += 1;
+    return acc;
+  }, { usd: 0, kz: 0, local: 0, external: 0 }), [rows]);
+
+  const weOweText = (s) => {
+    const primary = s.defaultCurrency === 'Kz' ? Number(s.balanceKz || 0) : Number(s.balanceUsd || 0);
+    const other = s.defaultCurrency === 'Kz' ? Number(s.balanceUsd || 0) : Number(s.balanceKz || 0);
+    return { primary, other, otherCurrency: s.defaultCurrency === 'Kz' ? 'USD' : 'Kz' };
+  };
+
+  const exportRows = filtered.map((s) => ({
+    name: s.name,
+    type: typeLabel(s.type),
+    currency: s.defaultCurrency,
+    phone: s.phone,
+    weOwe: weOweText(s).primary,
+    lastActivity: s.lastActivity ? String(s.lastActivity).slice(0, 10) : '',
+  }));
   const columns = [
     { header: t.supplier, accessor: 'name' },
     { header: t.supplierType, accessor: 'type' },
@@ -43,7 +87,7 @@ export default function Suppliers() {
   ];
 
   const handleExport = () => {
-    exportToCSV(suppliers, columns, 'suppliers');
+    exportToCSV(exportRows, columns, 'suppliers');
     setToast(true);
   };
 
@@ -52,7 +96,9 @@ export default function Suppliers() {
       <div className="flex items-center justify-between opacity-0 animate-slide-up">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold text-gray-900">{t.suppliers}</h1>
-          <span className="text-xs text-gray-400 border border-dashed border-gray-300 rounded px-2 py-0.5">{t.sampleData}</span>
+          <button onClick={load} title={t.retry} className="text-gray-400 hover:text-teal-600 transition-colors">
+            <RefreshCw className="w-4 h-4" />
+          </button>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={handleExport} className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
@@ -70,25 +116,25 @@ export default function Suppliers() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 opacity-0 animate-slide-up" style={{ animationDelay: '0.05s' }}>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.suppliers}</div>
-          <div className="text-2xl font-bold text-gray-900">42</div>
+          <div className="text-2xl font-bold text-gray-900">{total}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
             <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">USD</span>
             {t.weOwe}
           </div>
-          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>69,100.00</div>
+          <div className="text-2xl font-bold text-gray-900 tabular-nums"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>{fmtAmount(stats.usd)}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover border-l-2 border-l-teal-400">
           <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
             <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">Kz</span>
             {t.weOwe}
           </div>
-          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span>3,350,000</div>
+          <div className="text-2xl font-bold text-gray-900 tabular-nums"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span>{fmtAmount(stats.kz)}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.local} / {t.external}</div>
-          <div className="text-2xl font-bold text-gray-900">12 / 30</div>
+          <div className="text-2xl font-bold text-gray-900 tabular-nums">{stats.local} / {stats.external}</div>
         </div>
       </div>
 
@@ -109,13 +155,13 @@ export default function Suppliers() {
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.currency}</label>
-            <select className="input-field">
-              <option>{t.all}</option>
-              <option>USD</option>
-              <option>Kz</option>
+            <select value={currencyFilter} onChange={e => setCurrencyFilter(e.target.value)} className="input-field">
+              <option value="All">{t.all}</option>
+              <option value="USD">USD</option>
+              <option value="Kz">Kz</option>
             </select>
           </div>
-          <button className="px-6 py-2.5 text-sm font-medium text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+          <button onClick={load} className="px-6 py-2.5 text-sm font-medium text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
             {t.apply}
           </button>
         </div>
@@ -136,66 +182,67 @@ export default function Suppliers() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map(s => (
-              <tr key={s.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors cursor-pointer">
-                <td className="py-3 px-4">
-                  <span className="text-teal-600 font-medium">{s.name}</span>
+            {loading ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center">
+                  <span className="inline-block w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
                 </td>
-                <td className="py-3 px-4">
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${typeBadge[s.type]}`}>{s.type}</span>
-                </td>
-                <td className="py-3 px-4">
-                  <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${s.currency === 'USD' ? 'bg-gray-100 text-gray-600' : 'bg-teal-50 text-teal-700'}`}>{s.currency}</span>
-                </td>
-                <td className="py-3 px-4 text-gray-600">{s.phone}</td>
-                <td className="text-right py-3 px-4 tabular-nums font-medium text-gray-900">
-                  <span className="text-xs text-gray-400 mr-1">{s.currency}</span>{s.weOwe.toLocaleString('en-US', s.currency === 'USD' ? { minimumFractionDigits: 2 } : {})}
-                </td>
-                <td className="py-3 px-4 text-gray-500">{s.lastActivity}</td>
-                <td className="py-3 px-2"><ChevronRight className="w-4 h-4 text-gray-300" /></td>
               </tr>
-            ))}
+            ) : error ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-red-600">
+                  <div className="flex items-center justify-center gap-2">
+                    {error}
+                    <button onClick={load} className="inline-flex items-center gap-1 font-medium text-teal-600">
+                      <RefreshCw className="w-3.5 h-3.5" /> {t.retry}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-gray-400">{t.noData}</td>
+              </tr>
+            ) : (
+              filtered.map(s => {
+                const owe = weOweText(s);
+                return (
+                  <tr key={s.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                    <td className="py-3 px-4">
+                      <Link to={`/suppliers/${s.id}`} className="text-teal-600 font-medium hover:underline">{s.name}</Link>
+                      <div className="text-xs text-gray-400">{s.code}</div>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${typeBadge[typeLabel(s.type)]}`}>{typeLabel(s.type)}</span>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${s.defaultCurrency === 'USD' ? 'bg-gray-100 text-gray-600' : 'bg-teal-50 text-teal-700'}`}>{s.defaultCurrency}</span>
+                    </td>
+                    <td className="py-3 px-4 text-gray-600 whitespace-nowrap">{s.phone || '—'}</td>
+                    <td className="text-right py-3 px-4 tabular-nums font-medium text-gray-900 whitespace-nowrap">
+                      <span className="text-xs text-gray-400 mr-1">{s.defaultCurrency}</span>{fmtAmount(owe.primary)}
+                      {owe.other ? <div className="text-[11px] font-normal text-gray-400">{owe.otherCurrency} {fmtAmount(owe.other)}</div> : null}
+                    </td>
+                    <td className="py-3 px-4 text-gray-500 whitespace-nowrap">{s.lastActivity ? String(s.lastActivity).slice(0, 10) : '—'}</td>
+                    <td className="py-3 px-2"></td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
         <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 text-sm text-gray-500">
-          <span>{t.showing} 1–{filtered.length} {t.of} 42</span>
+          <span>{filtered.length ? `${t.showing} 1–${filtered.length} ${t.of} ${total}` : t.noData}</span>
           <div className="flex items-center gap-1">
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">{t.prev}</button>
-            <button className="px-3 py-1 rounded-lg bg-navy-900 text-white font-medium">1</button>
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">2</button>
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">{t.next}</button>
+            <button disabled className="px-3 py-1 rounded-lg border border-gray-200 text-gray-300 cursor-not-allowed">{t.prev}</button>
+            <button disabled className="px-3 py-1 rounded-lg bg-navy-900 text-white font-medium opacity-70 cursor-default">1</button>
+            <button disabled className="px-3 py-1 rounded-lg border border-gray-200 text-gray-300 cursor-not-allowed">{t.next}</button>
           </div>
         </div>
       </div>
 
-      <Modal open={modal} onClose={() => setModal(false)} title={t.newSupplier}>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.supplier} *</label>
-            <input type="text" placeholder={t.fullName} className="input-field" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.supplierType}</label>
-              <select className="input-field">
-                <option>{t.local}</option>
-                <option>{t.external}</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.currency}</label>
-              <select className="input-field">
-                <option>USD</option>
-                <option>Kz</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.phone}</label>
-            <input type="tel" placeholder="+XXX XXX XXXX" className="input-field" />
-          </div>
-          <p className="text-xs text-gray-400 italic">{t.formComingSoon}</p>
-        </div>
+      <Modal open={modal} onClose={() => setModal(false)} title={t.newSupplier} footer={false}>
+        <NewSupplierForm onSaved={() => { setModal(false); setToast(true); load(); }} />
       </Modal>
 
       <Toast message={t.exportSuccess} show={toast} onClose={() => setToast(false)} />

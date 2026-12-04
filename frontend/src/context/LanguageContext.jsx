@@ -5,6 +5,14 @@ const LanguageContext = createContext();
 const translations = {
   en: {
     dir: 'ltr',
+    // Auth
+    signingIn: 'Signing in...',
+    creatingAccount: 'Creating account...',
+    sending: 'Sending...',
+    passwordsDontMatch: 'The two passwords do not match.',
+    logout: 'Sign out',
+    retry: 'Retry',
+    noData: 'Nothing to show yet.',
     // Sidebar
     dashboard: 'Dashboard',
     relations: 'Relations',
@@ -275,6 +283,8 @@ const translations = {
     paymentReceived: 'Payment received',
     lowStockAlert: 'Low stock alert',
     minutesAgo: 'minutes ago',
+    justNow: 'just now',
+    daysAgo: 'days ago',
     hoursAgo: 'hours ago',
     // Export
     exportSuccess: 'Data exported successfully',
@@ -377,6 +387,13 @@ const translations = {
   },
   ar: {
     dir: 'rtl',
+    signingIn: 'بنسجّل الدخول...',
+    creatingAccount: 'بنعمل الحساب...',
+    sending: 'بنبعت...',
+    passwordsDontMatch: 'الباسوردين مش متطابقين.',
+    logout: 'تسجيل الخروج',
+    retry: 'جرّب تاني',
+    noData: 'مفيش بيانات لعرضها.',
     // Sidebar
     dashboard: 'لوحة التحكم',
     relations: 'العلاقات',
@@ -647,6 +664,8 @@ const translations = {
     paymentReceived: 'تم استلام الدفعة',
     lowStockAlert: 'تنبيه مخزون منخفض',
     minutesAgo: 'دقائق مضت',
+    justNow: 'الآن',
+    daysAgo: 'أيام مضت',
     hoursAgo: 'ساعات مضت',
     // Export
     exportSuccess: 'تم تصدير البيانات بنجاح',

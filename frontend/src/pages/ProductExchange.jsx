@@ -1,32 +1,81 @@
-import { useState } from 'react';
-import { Plus, Download } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Plus, Download, RefreshCw } from 'lucide-react';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import Toast from '../components/Toast';
+import NewExchangeForm from '../components/NewExchangeForm';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
+import { fmtAmount } from '../lib/money';
 import { exportToCSV } from '../utils/exportCSV';
 
-const exchanges = [
-  { id: 1, ref: 'EXC-001', customer: 'Ahmed Trading Co.', fromProduct: 'Product 1', toProduct: 'Product 2', qty: 2, date: '2026-11-28', reason: 'Defective unit', status: 'Completed' },
-  { id: 2, ref: 'EXC-002', customer: 'Casa Nova Comercial', fromProduct: 'Product 2 (256GB)', toProduct: 'Product 2 (512GB)', qty: 1, date: '2026-11-27', reason: 'Customer upgrade', status: 'Completed' },
-  { id: 3, ref: 'EXC-003', customer: 'Benguela Corp.', fromProduct: 'Product 7 (Black)', toProduct: 'Product 7 (Blue)', qty: 3, date: '2026-11-26', reason: 'Color preference', status: 'Pending' },
-  { id: 4, ref: 'EXC-004', customer: 'Global Imports SA', fromProduct: 'Product 3', toProduct: 'Product 8', qty: 1, date: '2026-11-25', reason: 'Model change', status: 'Completed' },
-  { id: 5, ref: 'EXC-005', customer: 'Luanda Supplies Ltd.', fromProduct: 'Product 9', toProduct: 'Product 9 (Pro)', qty: 5, date: '2026-11-24', reason: 'Specification upgrade', status: 'Completed' },
-  { id: 6, ref: 'EXC-006', customer: 'Cabinda Wholesale', fromProduct: 'Product 4 (USB-C)', toProduct: 'Product 4 (Lightning)', qty: 10, date: '2026-11-23', reason: 'Compatibility', status: 'Cancelled' },
-];
+// Every line of the exchange, with its own quantity, so a multi-line exchange is never reduced to
+// its first item.
+function LineList({ lines }) {
+  return (
+    <div className="space-y-0.5">
+      {lines.map((l, i) => (
+        <div key={`${l.name}-${i}`} className="whitespace-nowrap">
+          {l.name}
+          <span className="text-gray-400"> ×{l.qty}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function ProductExchange() {
   const [modal, setModal] = useState(false);
-  const [toast, setToast] = useState(false);
-  const { t } = useLanguage();
+  const [toast, setToast] = useState('');
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const { t, lang } = useLanguage();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/exchanges');
+      setRows((res.data || []).map((x) => {
+        // The list DTO also carries a single fromProduct/toProduct/qty, but those are only the first
+        // line. An exchange can have several lines on either side with different quantities, so the
+        // row is built from the full line arrays and never collapses to the first item.
+        const taken = (x.takenLines || []).map((l) => ({ name: l.nameSnapshot || l.skuSnapshot || '—', qty: l.quantity }));
+        const given = (x.givenLines || []).map((l) => ({ name: l.nameSnapshot || l.skuSnapshot || '—', qty: l.quantity }));
+        const takenList = taken.length ? taken : [{ name: x.fromProduct || x.fromSku || '—', qty: x.fromQty }];
+        const givenList = given.length ? given : [{ name: x.toProduct || x.toSku || '—', qty: x.toQty }];
+        const lineCount = takenList.length + givenList.length;
+        return {
+          id: x.id,
+          ref: x.ref,
+          customer: x.customer || '—',
+          takenLines: takenList,
+          givenLines: givenList,
+          qtyLabel: lineCount > 2 ? `${lineCount} lines` : (x.qty ?? '—'),
+          date: String(x.date || '').slice(0, 10),
+          reason: x.reason || '—',
+          status: x.status || '—',
+          value: x.value,
+          currency: x.currency,
+        };
+      }));
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setLoading(false);
+    }
+  }, [lang]);
+
+  useEffect(() => { load(); }, [load]);
 
   const columns = [
     { header: t.reference, accessor: 'ref', render: (row) => <span className="font-medium text-teal-600">{row.ref}</span> },
     { header: t.customer, accessor: 'customer' },
-    { header: t.fromProduct, accessor: 'fromProduct' },
-    { header: t.toProduct, accessor: 'toProduct' },
-    { header: t.qty, accessor: 'qty', align: 'right' },
+    { header: t.fromProduct, accessor: 'takenLines', render: (row) => <LineList lines={row.takenLines} /> },
+    { header: t.toProduct, accessor: 'givenLines', render: (row) => <LineList lines={row.givenLines} /> },
+    { header: t.qty, accessor: 'qtyLabel', align: 'right' },
     { header: t.date, accessor: 'date' },
     { header: t.reason, accessor: 'reason' },
     { header: t.status, accessor: 'status', render: (row) => <StatusBadge status={row.status} /> },
@@ -36,11 +85,16 @@ export default function ProductExchange() {
     <div className="space-y-5">
       <div className="flex items-center justify-between opacity-0 animate-slide-up">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">{t.productExchange}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-gray-900">{t.productExchange}</h1>
+            <button onClick={load} title={t.retry} className="text-gray-400 hover:text-teal-600 transition-colors">
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
           <p className="text-sm text-gray-500 mt-0.5">{t.trackExchanges}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => { exportToCSV(exchanges, columns, 'product-exchanges'); setToast(true); }} className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+          <button onClick={() => { exportToCSV(rows, columns, 'product-exchanges'); setToast(t.exportSuccess); }} className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
             <Download className="w-4 h-4" />
             {t.export}
           </button>
@@ -51,52 +105,37 @@ export default function ProductExchange() {
         </div>
       </div>
 
-      <div className="opacity-0 animate-slide-up" style={{ animationDelay: '0.1s' }}>
-        <DataTable columns={columns} data={exchanges} searchPlaceholder={t.searchExchanges} />
-      </div>
-
-      <Modal open={modal} onClose={() => setModal(false)} title={t.newExchange}>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.customer} *</label>
-            <select className="input-field">
-              <option>Ahmed Trading Co.</option>
-              <option>Casa Nova Comercial</option>
-              <option>Global Imports SA</option>
-              <option>Benguela Corp.</option>
-              <option>Luanda Supplies Ltd.</option>
-              <option>Cabinda Wholesale</option>
-            </select>
+      {error ? (
+        <div className="bg-white rounded-xl border border-gray-200 p-6 text-center text-sm text-red-600">
+          <div className="flex items-center justify-center gap-2">
+            {error}
+            <button onClick={load} className="inline-flex items-center gap-1 font-medium text-teal-600">
+              <RefreshCw className="w-3.5 h-3.5" /> {t.retry}
+            </button>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.fromProduct} *</label>
-              <select className="input-field">
-                {Array.from({ length: 12 }, (_, i) => <option key={i}>Product {i + 1}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.toProduct} *</label>
-              <select className="input-field">
-                {Array.from({ length: 12 }, (_, i) => <option key={i}>Product {i + 1}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.qty} *</label>
-              <input type="number" placeholder="0" className="input-field" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.reason}</label>
-              <input type="text" placeholder={t.reason} className="input-field" />
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 italic">{t.formComingSoon}</p>
         </div>
+      ) : loading ? (
+        <div className="bg-white rounded-xl border border-gray-200 p-10 text-center">
+          <span className="inline-block w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      ) : (
+        <div className="opacity-0 animate-slide-up" style={{ animationDelay: '0.1s' }}>
+          <DataTable columns={columns} data={rows} searchPlaceholder={t.searchExchanges} />
+        </div>
+      )}
+
+      <Modal open={modal} onClose={() => setModal(false)} title={t.newExchange} footer={false} wide>
+        <NewExchangeForm
+          onSaved={(res) => {
+            const ref = res?.data?.ref;
+            setModal(false);
+            setToast(ref ? `${ref} — ${lang === 'ar' ? 'تم حفظ الاستبدال' : 'Exchange saved'}` : (lang === 'ar' ? 'تم حفظ الاستبدال' : 'Exchange saved'));
+            load();
+          }}
+        />
       </Modal>
 
-      <Toast message={t.exportSuccess} show={toast} onClose={() => setToast(false)} />
+      <Toast message={toast} show={!!toast} onClose={() => setToast('')} />
     </div>
   );
 }

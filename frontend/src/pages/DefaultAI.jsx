@@ -1,35 +1,66 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Send, Bot, User, Sparkles, TrendingUp, Package, Users, Lightbulb } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
 
-const suggestions = [
-  { icon: TrendingUp, text: 'Show me sales trends for November', color: 'text-emerald-600 bg-emerald-50' },
-  { icon: Package, text: 'Which products have low stock?', color: 'text-amber-600 bg-amber-50' },
-  { icon: Users, text: 'List customers with overdue payments', color: 'text-red-600 bg-red-50' },
-  { icon: Lightbulb, text: 'Suggest pricing strategy for top products', color: 'text-purple-600 bg-purple-50' },
+// Fallback prompts, used only if the API's own suggestion list cannot be loaded.
+const fallbackSuggestions = [
+  { icon: TrendingUp, text: 'low stock', color: 'text-emerald-600 bg-emerald-50' },
+  { icon: Package, text: 'unpaid invoices', color: 'text-amber-600 bg-amber-50' },
+  { icon: Users, text: 'sales today', color: 'text-red-600 bg-red-50' },
+  { icon: Lightbulb, text: 'cashbox balance', color: 'text-purple-600 bg-purple-50' },
 ];
 
-const chatHistory = [
-  { role: 'assistant', content: 'Hello! I\'m DEFAULT AI, your business intelligence assistant. I can help you analyze sales data, inventory levels, customer insights, and more. What would you like to know?' },
-  { role: 'user', content: 'What were our total sales this month?' },
-  { role: 'assistant', content: 'Based on the November 2026 data:\n\n• Total Sales: USD 42,550.00 across 10 invoices\n• Paid: 6 invoices (USD 33,850.00)\n• Partial: 2 invoices (USD 21,500.00)\n• Unpaid: 2 invoices (USD 2,750.00)\n\nTop customers by revenue:\n1. Lobito Marine Supplies — USD 15,400\n2. Cabinda Wholesale — USD 8,750\n3. Casa Nova Comercial — USD 6,100\n\nWould you like me to drill deeper into any of these numbers?' },
-  { role: 'user', content: 'Which products are selling the most?' },
-  { role: 'assistant', content: 'Here are the top-selling products for November 2026:\n\n1. Product 1 — 45 units sold\n2. Product 2 — 32 units sold\n3. Product 4 — 28 units sold\n4. Product 3 — 15 units sold\n5. Product 11 — 12 units sold\n\nNotably, Product 1 has been the bestseller for 3 consecutive months. Consider increasing the order quantity for the next container shipment.' },
-];
+const suggestionIcons = [TrendingUp, Package, Users, Lightbulb];
+const suggestionColors = ['text-emerald-600 bg-emerald-50', 'text-amber-600 bg-amber-50', 'text-red-600 bg-red-50', 'text-purple-600 bg-purple-50'];
+
+// Nothing here is a mock answer: the assistant's replies come from POST /api/chat.
+const greeting = {
+  role: 'assistant',
+  content: 'Hello! I am DEFAULT AI, your business assistant. Ask me about sales, stock, customers or cashboxes and I will answer from your own data.',
+};
 
 export default function DefaultAI() {
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState(chatHistory);
-  const { t } = useLanguage();
+  const [messages, setMessages] = useState([greeting]);
+  const [suggestions, setSuggestions] = useState(fallbackSuggestions);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const { t, lang } = useLanguage();
 
-  const handleSend = () => {
-    if (!input.trim()) return;
-    setMessages([...messages, { role: 'user', content: input }]);
+  useEffect(() => {
+    let alive = true;
+    api.get('/chat/suggestions')
+      .then((res) => {
+        const list = (res.data || []).map((s, i) => ({
+          text: typeof s === 'string' ? s : (s.text || s.message || ''),
+          icon: suggestionIcons[i % suggestionIcons.length],
+          color: suggestionColors[i % suggestionColors.length],
+        })).filter((s) => s.text);
+        if (alive && list.length) setSuggestions(list);
+      })
+      .catch(() => { /* the fallback list stays */ });
+    return () => { alive = false; };
+  }, [lang]);
+
+  const handleSend = useCallback(async (text) => {
+    const message = String(text === undefined ? input : text).trim();
+    if (!message || sending) return;
+    setError('');
+    setSending(true);
+    setMessages((prev) => [...prev, { role: 'user', content: message }]);
     setInput('');
-    setTimeout(() => {
-      setMessages(prev => [...prev, { role: 'assistant', content: 'I\'m analyzing your request. This is a demo — in production, DEFAULT AI would connect to your live business data to provide real-time insights and recommendations.' }]);
-    }, 1000);
-  };
+    try {
+      const res = await api.post('/chat', { message });
+      const reply = (res && (res.reply || res.answer || (res.data && res.data.reply))) || '';
+      setMessages((prev) => [...prev, { role: 'assistant', content: reply || 'No answer was returned.' }]);
+    } catch (err) {
+      // A refused request is reported as-is; the assistant does not invent an answer.
+      setError(errorText(err, lang));
+    } finally {
+      setSending(false);
+    }
+  }, [input, sending, lang]);
 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)] opacity-0 animate-slide-up">
@@ -71,7 +102,7 @@ export default function DefaultAI() {
       {messages.length <= 1 && (
         <div className="grid grid-cols-2 gap-2 mb-4">
           {suggestions.map((s, i) => (
-            <button key={i} onClick={() => setInput(s.text)} className="flex items-center gap-2 p-3 bg-white border border-gray-200 rounded-xl text-left text-sm text-gray-700 hover:border-teal-300 hover:shadow-sm transition-all">
+            <button key={i} onClick={() => handleSend(s.text)} className="flex items-center gap-2 p-3 bg-white border border-gray-200 rounded-xl text-left text-sm text-gray-700 hover:border-teal-300 hover:shadow-sm transition-all">
               <div className={`w-8 h-8 rounded-lg ${s.color} flex items-center justify-center shrink-0`}>
                 <s.icon className="w-4 h-4" />
               </div>
@@ -80,6 +111,17 @@ export default function DefaultAI() {
           ))}
         </div>
       )}
+
+      {sending ? (
+        <div className="flex items-center gap-2 text-sm text-gray-500 mb-3">
+          <span className="inline-block w-4 h-4 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+          {t.defaultAI}...
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="mb-3 bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm">{error}</div>
+      ) : null}
 
       <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl p-2 shadow-sm">
         <input
@@ -91,8 +133,8 @@ export default function DefaultAI() {
           className="flex-1 px-3 py-2 text-sm outline-none bg-transparent"
         />
         <button
-          onClick={handleSend}
-          disabled={!input.trim()}
+          onClick={() => handleSend()}
+          disabled={!input.trim() || sending}
           className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center hover:bg-teal-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Send className="w-4 h-4" />

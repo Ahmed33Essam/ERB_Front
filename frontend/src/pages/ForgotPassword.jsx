@@ -4,15 +4,28 @@ import { Mail, ArrowLeft, Send, CheckCircle } from 'lucide-react';
 import AuthLayout from '../components/AuthLayout';
 import Logo from '../components/Logo';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
-  const { t } = useLanguage();
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const { t, lang } = useLanguage();
 
-  const handleSubmit = (e) => {
+  // The API answers the same way whether or not the address exists, on purpose.
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setSubmitted(true);
+    setError('');
+    setSending(true);
+    try {
+      await api.post('/auth/forgot-password', { email: email.trim() }, { auth: false });
+      setSubmitted(true);
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -62,12 +75,17 @@ export default function ForgotPassword() {
             </div>
           </div>
 
+          {error && (
+            <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-2.5 bg-gradient-to-r from-teal-600 to-cyan-500 text-white font-semibold rounded-lg hover:from-teal-700 hover:to-cyan-600 transition-all shadow-md shadow-teal-500/20 flex items-center justify-center gap-2"
+            disabled={sending}
+            className="w-full py-2.5 disabled:opacity-60 disabled:cursor-not-allowed bg-gradient-to-r from-teal-600 to-cyan-500 text-white font-semibold rounded-lg hover:from-teal-700 hover:to-cyan-600 transition-all shadow-md shadow-teal-500/20 flex items-center justify-center gap-2"
           >
             <Send className="w-4 h-4" />
-            {t.sendResetLink}
+            {sending ? t.sending : t.sendResetLink}
           </button>
         </form>
       ) : (

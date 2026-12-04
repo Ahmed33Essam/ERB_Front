@@ -1,18 +1,31 @@
-import { useState } from 'react';
-import { Plus, Download, Ship, Package } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus, Download, Ship, RefreshCw } from 'lucide-react';
 import Modal from '../components/Modal';
+import NewContainerForm from '../components/NewContainerForm';
 import Toast from '../components/Toast';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
+import { fmtAmount } from '../lib/money';
 import { exportToCSV } from '../utils/exportCSV';
 
-const orders = [
-  { id: 1, ref: 'PO-0001', date: '2026-11-28', supplier: '[Supplier name 1]', type: 'Container', status: 'In Transit', totalUsd: 85000.00, totalKz: 0, items: 450 },
-  { id: 2, ref: 'PO-0002', date: '2026-11-25', supplier: '[Supplier name 2]', type: 'Container', status: 'Arrived', totalUsd: 62400.00, totalKz: 0, items: 320 },
-  { id: 3, ref: 'PO-0003', date: '2026-11-22', supplier: '[Supplier name 3]', type: 'Receipt', status: 'Received', totalUsd: 34500.00, totalKz: 0, items: 180 },
-  { id: 4, ref: 'PO-0004', date: '2026-11-20', supplier: '[Supplier name 4]', type: 'Local', status: 'Received', totalUsd: 0, totalKz: 2500000, items: 60 },
-  { id: 5, ref: 'PO-0005', date: '2026-11-18', supplier: '[Supplier name 5]', type: 'Container', status: 'In Transit', totalUsd: 45000.00, totalKz: 0, items: 600 },
-  { id: 6, ref: 'PO-0006', date: '2026-11-15', supplier: '[Supplier name 6]', type: 'Local', status: 'Received', totalUsd: 0, totalKz: 850000, items: 35 },
-];
+// Containers come from /api/containers (which knows the shipment stage), local purchases and
+// receipts from /api/purchases. Container orders are excluded there so rows never appear twice.
+const purchaseType = (type) => {
+  const t = String(type || '').toUpperCase();
+  if (t === 'LOCAL_PURCHASE') return 'Local';
+  if (t === 'CONTAINER_RECEIPT') return 'Receipt';
+  return 'Container';
+};
+
+const purchaseStatus = (status) => {
+  const s = String(status || '').toUpperCase();
+  if (s === 'DRAFT') return 'Draft';
+  if (s === 'AWAITING_RECEIPT') return 'Awaiting receipt';
+  if (s === 'PARTIAL') return 'Partial';
+  if (s === 'RECEIVED') return 'Received';
+  if (s === 'CANCELLED') return 'Cancelled';
+  return status || '—';
+};
 
 const typeBadge = {
   Container: 'bg-blue-50 text-blue-700',
@@ -24,15 +37,82 @@ const statusBadge = {
   'In Transit': 'bg-amber-50 text-amber-700',
   Arrived: 'bg-teal-50 text-teal-700',
   Received: 'bg-emerald-50 text-emerald-700',
+  Processing: 'bg-amber-50 text-amber-700',
+  Cleared: 'bg-emerald-50 text-emerald-700',
+  Partial: 'bg-amber-50 text-amber-700',
+  Draft: 'bg-gray-100 text-gray-600',
+  'Awaiting receipt': 'bg-amber-50 text-amber-700',
+  Cancelled: 'bg-red-50 text-red-700',
 };
 
 export default function PurchasingContainers() {
   const [tab, setTab] = useState('all');
   const [modal, setModal] = useState(false);
-  const [toast, setToast] = useState(false);
-  const { t } = useLanguage();
+  const [toast, setToast] = useState('');
+  const [rows, setRows] = useState([]);
+  const [stats, setStats] = useState(null);
+  // The stats endpoint returns one unlabelled total; containers are USD today, but if a Kz
+  // container ever exists its value must not be shown as USD, so the card is split by currency.
+  const [containerValue, setContainerValue] = useState({ usd: 0, kz: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const { t, lang } = useLanguage();
 
-  const filtered = tab === 'all' ? orders : orders.filter(o => o.type.toLowerCase() === tab.toLowerCase() || (tab === 'container' && o.type === 'Container') || (tab === 'receipt' && o.type === 'Receipt') || (tab === 'local' && o.type === 'Local'));
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [containers, purchases, stat] = await Promise.all([
+        api.get('/containers'),
+        api.get('/purchases'),
+        api.get('/containers/stats'),
+      ]);
+      const containerRows = (containers.data || []).map((c) => ({
+        id: c.id,
+        ref: c.ref,
+        date: String(c.date || c.departure || '').slice(0, 10),
+        supplier: c.supplier,
+        type: 'Container',
+        status: c.status,
+        usd: c.currency === 'USD' ? Number(c.totalCost || 0) : 0,
+        kz: c.currency === 'Kz' ? Number(c.totalCost || 0) : 0,
+        items: c.items,
+        canReceive: c.status === 'Arrived',
+      }));
+      const purchaseRows = (purchases.data || [])
+        .filter((o) => String(o.type || '').toUpperCase() !== 'CONTAINER_ORDER')
+        .map((o) => ({
+          id: o.id,
+          ref: o.number,
+          date: String(o.date || '').slice(0, 10),
+          supplier: o.supplier,
+          type: purchaseType(o.type),
+          status: purchaseStatus(o.status),
+          usd: Number((o.total && o.total.usd) || 0),
+          kz: Number((o.total && o.total.kz) || 0),
+          items: o.quantity,
+          canReceive: ['DRAFT', 'AWAITING_RECEIPT', 'PARTIAL'].includes(String(o.status || '').toUpperCase()),
+        }));
+      setContainerValue(containerRows.reduce((acc, c) => {
+        if (c.kz > 0) acc.kz += c.kz; else acc.usd += c.usd;
+        return acc;
+      }, { usd: 0, kz: 0 }));
+      setRows([...containerRows, ...purchaseRows].sort((a, b) => String(b.date).localeCompare(String(a.date))));
+      setStats(stat.data || null);
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setLoading(false);
+    }
+  }, [lang]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const filtered = useMemo(() => {
+    if (tab === 'all') return rows;
+    const wanted = tab === 'container' ? 'Container' : tab === 'receipt' ? 'Receipt' : 'Local';
+    return rows.filter((o) => o.type === wanted);
+  }, [rows, tab]);
 
   const columns = [
     { header: t.reference, accessor: 'ref' },
@@ -49,10 +129,12 @@ export default function PurchasingContainers() {
       <div className="flex items-center justify-between opacity-0 animate-slide-up">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold text-gray-900">{t.purchasingContainers}</h1>
-          <span className="text-xs text-gray-400 border border-dashed border-gray-300 rounded px-2 py-0.5">{t.sampleData}</span>
+          <button onClick={load} title={t.retry} className="text-gray-400 hover:text-teal-600 transition-colors">
+            <RefreshCw className="w-4 h-4" />
+          </button>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => { exportToCSV(orders, columns, 'purchasing'); setToast(true); }} className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+          <button onClick={() => { exportToCSV(filtered, columns, 'purchasing'); setToast(t.exportSuccess); }} className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
             <Download className="w-4 h-4" />
             Excel
           </button>
@@ -67,19 +149,22 @@ export default function PurchasingContainers() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 opacity-0 animate-slide-up" style={{ animationDelay: '0.05s' }}>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.totalContainers}</div>
-          <div className="text-2xl font-bold text-gray-900">{orders.length}</div>
+          <div className="text-2xl font-bold text-gray-900">{stats ? stats.totalContainers : '—'}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.inTransit}</div>
-          <div className="text-2xl font-bold text-amber-600">{orders.filter(o => o.status === 'In Transit').length}</div>
+          <div className="text-2xl font-bold text-amber-600">{stats ? stats.inTransit : '—'}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.arrived}</div>
-          <div className="text-2xl font-bold text-teal-600">{orders.filter(o => o.status === 'Arrived').length}</div>
+          <div className="text-2xl font-bold text-teal-600">{stats ? stats.arrived : '—'}</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.totalValue}</div>
-          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>226,900</div>
+          <div className="text-2xl font-bold text-gray-900 tabular-nums"><span className="text-sm text-gray-400 font-normal mr-1">USD</span>{stats ? fmtAmount(containerValue.usd) : '—'}</div>
+          {containerValue.kz > 0 && (
+            <div className="text-sm font-semibold text-gray-600 tabular-nums mt-1"><span className="text-xs text-gray-400 font-normal mr-1">Kz</span>{fmtAmount(containerValue.kz)}</div>
+          )}
         </div>
       </div>
 
@@ -118,79 +203,78 @@ export default function PurchasingContainers() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map(o => (
-              <tr key={o.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
-                <td className="py-3 px-4">
-                  <div className="flex items-center gap-2">
-                    <Ship className="w-4 h-4 text-teal-500" />
-                    <span className="text-teal-600 font-medium">{o.ref}</span>
-                  </div>
-                </td>
-                <td className="py-3 px-4 text-gray-600">{o.date}</td>
-                <td className="py-3 px-4 text-gray-700">{o.supplier}</td>
-                <td className="py-3 px-4">
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${typeBadge[o.type]}`}>{o.type}</span>
-                </td>
-                <td className="py-3 px-4">
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${statusBadge[o.status]}`}>{o.status}</span>
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
-                  {o.totalUsd > 0 ? <><span className="text-xs text-gray-400 mr-1">USD</span>{o.totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}</> : <span className="text-gray-300">&mdash;</span>}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
-                  {o.totalKz > 0 ? <><span className="text-xs text-gray-400 mr-1">Kz</span>{o.totalKz.toLocaleString()}</> : <span className="text-gray-300">&mdash;</span>}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">{o.items}</td>
-                <td className="py-3 px-4">
-                  {o.status === 'Arrived' && (
-                    <button className="text-xs font-medium text-teal-600 border border-teal-200 rounded-lg px-3 py-1 hover:bg-teal-50 transition-all">
-                      {t.receive}
-                    </button>
-                  )}
+            {loading ? (
+              <tr>
+                <td colSpan={9} className="py-10 text-center">
+                  <span className="inline-block w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
                 </td>
               </tr>
-            ))}
+            ) : error ? (
+              <tr>
+                <td colSpan={9} className="py-10 text-center text-sm text-red-600">
+                  <div className="flex items-center justify-center gap-2">
+                    {error}
+                    <button onClick={load} className="inline-flex items-center gap-1 font-medium text-teal-600">
+                      <RefreshCw className="w-3.5 h-3.5" /> {t.retry}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="py-10 text-center text-sm text-gray-400">{t.noData}</td>
+              </tr>
+            ) : (
+              filtered.map(o => (
+                <tr key={`${o.type}-${o.id}`} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <div className="flex items-center gap-2">
+                      <Ship className="w-4 h-4 text-teal-500" />
+                      <span className="text-teal-600 font-medium">{o.ref}</span>
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-gray-600 whitespace-nowrap">{o.date || '—'}</td>
+                  <td className="py-3 px-4 text-gray-700">{o.supplier || '—'}</td>
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${typeBadge[o.type]}`}>{o.type}</span>
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${statusBadge[o.status] || 'bg-gray-100 text-gray-600'}`}>{o.status}</span>
+                  </td>
+                  <td className="text-right py-3 px-4 tabular-nums text-gray-600 whitespace-nowrap">
+                    {o.usd > 0 ? <><span className="text-xs text-gray-400 mr-1">USD</span>{fmtAmount(o.usd)}</> : <span className="text-gray-300">&mdash;</span>}
+                  </td>
+                  <td className="text-right py-3 px-4 tabular-nums text-gray-600 whitespace-nowrap">
+                    {o.kz > 0 ? <><span className="text-xs text-gray-400 mr-1">Kz</span>{fmtAmount(o.kz)}</> : <span className="text-gray-300">&mdash;</span>}
+                  </td>
+                  <td className="text-right py-3 px-4 tabular-nums text-gray-600">{o.items}</td>
+                  <td className="py-3 px-4">
+                    {o.canReceive && (
+                      <button disabled title="Receive is not wired to the API yet" className="text-xs font-medium text-gray-400 border border-gray-200 rounded-lg px-3 py-1 cursor-not-allowed">
+                        {t.receive}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
         <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 text-sm text-gray-500">
-          <span>{t.showing} 1–{filtered.length} {t.of} {orders.length}</span>
+          <span>{filtered.length ? `${t.showing} 1–${filtered.length} ${t.of} ${filtered.length}` : t.noData}</span>
           <div className="flex items-center gap-1">
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">{t.prev}</button>
-            <button className="px-3 py-1 rounded-lg bg-navy-900 text-white font-medium">1</button>
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">{t.next}</button>
+            <button disabled className="px-3 py-1 rounded-lg border border-gray-200 text-gray-300 cursor-not-allowed">{t.prev}</button>
+            <button disabled className="px-3 py-1 rounded-lg bg-navy-900 text-white font-medium opacity-70 cursor-default">1</button>
+            <button disabled className="px-3 py-1 rounded-lg border border-gray-200 text-gray-300 cursor-not-allowed">{t.next}</button>
           </div>
         </div>
       </div>
 
-      <Modal open={modal} onClose={() => setModal(false)} title={t.newContainer}>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.supplier} *</label>
-            <select className="input-field">
-              <option>[Supplier name 1]</option>
-              <option>[Supplier name 2]</option>
-              <option>[Supplier name 3]</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.type}</label>
-              <select className="input-field">
-                <option>Container</option>
-                <option>Receipt</option>
-                <option>Local</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.totalCost}</label>
-              <input type="text" placeholder="USD 0.00" className="input-field" />
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 italic">{t.formComingSoon}</p>
-        </div>
+      <Modal open={modal} onClose={() => setModal(false)} title={t.newContainer} footer={false}>
+        <NewContainerForm onSaved={(res) => { setModal(false); setToast(res && res.data ? `${res.data.ref} — ${res.data.currency} ${res.data.totalCost}` : 'Saved'); load(); }} />
       </Modal>
 
-      <Toast message={t.exportSuccess} show={toast} onClose={() => setToast(false)} />
+      <Toast message={toast} show={!!toast} onClose={() => setToast('')} />
     </div>
   );
 }

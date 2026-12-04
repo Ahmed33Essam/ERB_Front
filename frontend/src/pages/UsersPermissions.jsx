@@ -1,43 +1,87 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Shield, Edit2, Trash2, Eye, UserCheck, UserX } from 'lucide-react';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
 
-const initialUsers = [
-  { id: 1, name: 'Omar Ahmed', email: 'omar@default.ao', role: 'Administrator', department: 'Management', lastLogin: '2026-12-02 09:15', status: 'Active' },
-  { id: 2, name: 'Fatima Santos', email: 'fatima@default.ao', role: 'Sales Manager', department: 'Sales', lastLogin: '2026-12-02 08:30', status: 'Active' },
-  { id: 3, name: 'Carlos Mendes', email: 'carlos@default.ao', role: 'Warehouse Manager', department: 'Inventory', lastLogin: '2026-12-01 17:45', status: 'Active' },
-  { id: 4, name: 'Ana Silva', email: 'ana@default.ao', role: 'Accountant', department: 'Finance', lastLogin: '2026-12-01 16:20', status: 'Active' },
-  { id: 5, name: 'Pedro Lopes', email: 'pedro@default.ao', role: 'Sales Rep', department: 'Sales', lastLogin: '2026-11-30 14:00', status: 'Active' },
-  { id: 6, name: 'Maria João', email: 'maria@default.ao', role: 'Data Entry', department: 'Operations', lastLogin: '2026-11-28 10:15', status: 'Suspended' },
-  { id: 7, name: 'João Baptista', email: 'joao@default.ao', role: 'Sales Rep', department: 'Sales', lastLogin: '2026-11-25 09:00', status: 'Inactive' },
-];
+// Users come from GET /api/users. The API stores a role code (SUPER_ADMIN, SALES, ...) and a map of
+// per-module permission levels; the screen shows a readable role name and the modules a user can reach.
+const roleLabel = (role) => String(role || '')
+  .split('_')
+  .map((w) => (w ? w.charAt(0) + w.slice(1).toLowerCase() : ''))
+  .join(' ');
 
-const roles = [
-  { name: 'Administrator', users: 1, permissions: 'Full access to all modules', color: 'bg-red-50 text-red-600 border-red-200' },
-  { name: 'Sales Manager', users: 1, permissions: 'Sales, Customers, Reports, Collections', color: 'bg-blue-50 text-blue-600 border-blue-200' },
-  { name: 'Warehouse Manager', users: 1, permissions: 'Inventory, Products, Containers, Transfers', color: 'bg-amber-50 text-amber-600 border-amber-200' },
-  { name: 'Accountant', users: 1, permissions: 'Finance, Cashboxes, Expenses, Reports', color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
-  { name: 'Sales Rep', users: 2, permissions: 'Sales Invoices, Customers (view only)', color: 'bg-purple-50 text-purple-600 border-purple-200' },
-  { name: 'Data Entry', users: 1, permissions: 'Products, Customers, Suppliers (create/edit)', color: 'bg-gray-50 text-gray-600 border-gray-200' },
-];
+// effectivePermissions comes back as FULL for every module for every role, so it is not a usable
+// summary of what a user may do (the API enforces access per route instead). What is meaningful on
+// this screen is whether the user carries per-module overrides on top of their role.
+const overridesOf = (u) => Object.keys(u.modulePermissions || {});
+const accessText = (u) => {
+  const n = overridesOf(u).length;
+  return n ? `${n} module override${n === 1 ? '' : 's'}` : 'Role defaults';
+};
 
 export default function UsersPermissions() {
   const [tab, setTab] = useState('users');
-  const [users, setUsers] = useState(initialUsers);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [userModal, setUserModal] = useState(false);
   const [roleModal, setRoleModal] = useState(false);
   const [viewUser, setViewUser] = useState(null);
   const [editUser, setEditUser] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [editPermModal, setEditPermModal] = useState(null);
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/users');
+      const list = res.data || res.users || [];
+      setRows(list.map((u) => ({
+        id: u.id,
+        name: u.fullName || u.username,
+        email: u.email || '',
+        role: roleLabel(u.role),
+        rawRole: u.role,
+        department: accessText(u),
+        overrideNames: overridesOf(u),
+        lastLogin: u.lastLoginAt ? String(u.lastLoginAt).slice(0, 16).replace('T', ' ') : '—',
+        status: u.isActive ? 'Active' : 'Inactive',
+        raw: u,
+      })));
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setLoading(false);
+    }
+  }, [lang]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // One card per role that actually has users, counted from the loaded list.
+  const roleCards = useMemo(() => {
+    const byRole = new Map();
+    for (const u of rows) {
+      const cur = byRole.get(u.role) || { name: u.role, users: 0, modules: new Set() };
+      cur.users += 1;
+      for (const m of (u.overrideNames || [])) cur.modules.add(m);
+      byRole.set(u.role, cur);
+    }
+    return [...byRole.values()].map((r) => ({
+      name: r.name,
+      users: r.users,
+      permissions: r.modules.size ? [...r.modules].join(', ') : 'Role defaults',
+      color: 'bg-gray-50 text-gray-600 border-gray-200',
+    }));
+  }, [rows]);
 
   const handleDelete = () => {
     if (deleteConfirm) {
-      setUsers(prev => prev.filter(u => u.id !== deleteConfirm.id));
+      setRows(prev => prev.filter(u => u.id !== deleteConfirm.id));
       setDeleteConfirm(null);
     }
   };
@@ -72,8 +116,8 @@ export default function UsersPermissions() {
       render: (row) => (
         <div className="flex items-center gap-1">
           <button onClick={(e) => { e.stopPropagation(); setViewUser(row); }} className="p-1.5 text-gray-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition-all" title={t.view}><Eye className="w-4 h-4" /></button>
-          <button onClick={(e) => { e.stopPropagation(); setEditUser(row); }} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title={t.edit}><Edit2 className="w-4 h-4" /></button>
-          <button onClick={(e) => { e.stopPropagation(); setDeleteConfirm(row); }} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all" title={t.delete}><Trash2 className="w-4 h-4" /></button>
+          <button disabled title="Editing a user is not wired to the API yet" className="p-1.5 text-gray-300 cursor-not-allowed"><Edit2 className="w-4 h-4" /></button>
+          <button disabled title="Deleting a user is not wired to the API yet" className="p-1.5 text-gray-300 cursor-not-allowed"><Trash2 className="w-4 h-4" /></button>
         </div>
       ),
     },
@@ -94,10 +138,10 @@ export default function UsersPermissions() {
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 opacity-0 animate-slide-up" style={{ animationDelay: '0.05s' }}>
         {[
-          { label: t.totalUsers, value: users.length, icon: UserCheck, color: 'text-blue-600' },
-          { label: t.active, value: users.filter(u => u.status === 'Active').length, icon: UserCheck, color: 'text-emerald-600' },
-          { label: t.inactiveSuspended, value: users.filter(u => u.status !== 'Active').length, icon: UserX, color: 'text-red-600' },
-          { label: t.rolesDefined, value: roles.length, icon: Shield, color: 'text-purple-600' },
+          { label: t.totalUsers, value: rows.length, icon: UserCheck, color: 'text-blue-600' },
+          { label: t.active, value: rows.filter(u => u.status === 'Active').length, icon: UserCheck, color: 'text-emerald-600' },
+          { label: t.inactiveSuspended, value: rows.filter(u => u.status !== 'Active').length, icon: UserX, color: 'text-red-600' },
+          { label: t.rolesDefined, value: roleCards.length, icon: Shield, color: 'text-purple-600' },
         ].map((s) => (
           <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
             <div className="flex items-center justify-between mb-1">
@@ -123,15 +167,23 @@ export default function UsersPermissions() {
         ))}
       </div>
 
-      {tab === 'users' && (
+      {error ? (
+        <div className="bg-white rounded-xl border border-gray-200 p-6 text-center text-sm text-red-600">{error}</div>
+      ) : loading ? (
+        <div className="bg-white rounded-xl border border-gray-200 p-10 text-center">
+          <span className="inline-block w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      ) : null}
+
+      {tab === 'users' && !loading && !error && (
         <div className="opacity-0 animate-slide-up" style={{ animationDelay: '0.15s' }}>
-          <DataTable columns={columns} data={users} searchPlaceholder={t.searchUsers} />
+          <DataTable columns={columns} data={rows} searchPlaceholder={t.searchUsers} />
         </div>
       )}
 
-      {tab === 'roles' && (
+      {tab === 'roles' && !loading && !error && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 opacity-0 animate-slide-up" style={{ animationDelay: '0.15s' }}>
-          {roles.map((role) => (
+          {roleCards.map((role) => (
             <div key={role.name} className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
@@ -168,7 +220,7 @@ export default function UsersPermissions() {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.role} *</label>
               <select className="input-field">
-                {roles.map(r => <option key={r.name}>{r.name}</option>)}
+                {roleCards.map(r => <option key={r.name}>{r.name}</option>)}
               </select>
             </div>
             <div>
@@ -242,7 +294,7 @@ export default function UsersPermissions() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.role} *</label>
                 <select className="input-field" defaultValue={editUser.role}>
-                  {roles.map(r => <option key={r.name}>{r.name}</option>)}
+                  {roleCards.map(r => <option key={r.name}>{r.name}</option>)}
                 </select>
               </div>
               <div>

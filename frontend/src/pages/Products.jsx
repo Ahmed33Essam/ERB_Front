@@ -1,60 +1,107 @@
-import { useState } from 'react';
-import { Plus, Download, Search, Package } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Plus, Download, RefreshCw } from 'lucide-react';
 import Modal from '../components/Modal';
 import Toast from '../components/Toast';
 import { useLanguage } from '../context/LanguageContext';
+import { api, errorText } from '../lib/api';
+import { fmtAmount } from '../lib/money';
 import { exportToCSV } from '../utils/exportCSV';
+import NewProductForm from '../components/NewProductForm';
 import { useAnimatedCounter } from '../utils/useAnimatedCounter';
 
 function AnimStat({ value, prefix = '' }) {
-  const { count, ref } = useAnimatedCounter(value);
+  const { count, ref } = useAnimatedCounter(Number(value) || 0);
   return <span ref={ref}>{prefix}{count.toLocaleString()}</span>;
 }
 
-const products = [
-  { id: 1, name: '[Product name 1]', sku: 'SKU-0001', currency: 'USD', cashPrice: 100.00, creditPrice: 95.00, wholesalePrice: 90.00, inStock: 1000, unitCost: 70.00, stockValue: 70000.00 },
-  { id: 2, name: '[Product name 2]', sku: 'SKU-0002', currency: 'Kz', cashPrice: 59000.00, creditPrice: 57000.00, wholesalePrice: 54000.00, inStock: 40, unitCost: 41000.00, stockValue: 1640000.00 },
-  { id: 3, name: '[Product name 3]', sku: 'SKU-0003', currency: 'Kz', cashPrice: 65500.00, creditPrice: 63000.00, wholesalePrice: 60000.00, inStock: 5, unitCost: 45000.00, stockValue: 225000.00, lowStock: true },
-  { id: 4, name: '[Product name 4]', sku: 'SKU-0004', currency: 'USD', cashPrice: 30.80, creditPrice: 29.00, wholesalePrice: 27.50, inStock: 1700, unitCost: 22.00, stockValue: 37400.00 },
-  { id: 5, name: '[Product name 5]', sku: 'SKU-0005', currency: 'Kz', cashPrice: 43000.00, creditPrice: 41500.00, wholesalePrice: 40000.00, inStock: 0, unitCost: 30000.00, stockValue: 0, outOfStock: true },
-  { id: 6, name: '[Product name 6]', sku: 'SKU-0006', currency: 'USD', cashPrice: 15.00, creditPrice: 14.00, wholesalePrice: 13.00, inStock: 320, unitCost: 9.50, stockValue: 3040.00 },
-];
-
-function fmt(val, cur) {
-  return `${cur}  ${val.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
-}
+const money = (value, currency) => `${currency} ${fmtAmount(value)}`;
 
 export default function Products() {
   const [modal, setModal] = useState(false);
   const [toast, setToast] = useState(false);
+  const [rows, setRows] = useState([]);
+  const [allRows, setAllRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [currencyFilter, setCurrencyFilter] = useState('All');
   const [stockFilter, setStockFilter] = useState('All');
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
-  let filtered = products;
-  if (searchQuery.trim()) {
-    const q = searchQuery.toLowerCase();
-    filtered = filtered.filter(p => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q));
-  }
-  if (currencyFilter !== 'All') filtered = filtered.filter(p => p.currency === currencyFilter);
-  if (stockFilter === 'Low') filtered = filtered.filter(p => p.lowStock);
-  else if (stockFilter === 'Out') filtered = filtered.filter(p => p.outOfStock);
+  // The table asks the API for what it shows, so a large catalogue does not come down the wire
+  // just to be filtered in the browser.
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    const params = new URLSearchParams();
+    if (searchQuery.trim()) params.set('search', searchQuery.trim());
+    if (currencyFilter !== 'All') params.set('currency', currencyFilter);
+    if (stockFilter === 'Low') params.set('stockStatus', 'low');
+    if (stockFilter === 'Out') params.set('stockStatus', 'out');
+    try {
+      const res = await api.get(`/products?${params.toString()}`);
+      setRows(res.data || []);
+      setTotal(res.total ?? (res.data || []).length);
+    } catch (err) {
+      setError(errorText(err, lang));
+    } finally {
+      setLoading(false);
+    }
+  }, [searchQuery, currencyFilter, stockFilter, lang]);
 
-  const belowMin = products.filter(p => p.lowStock || p.outOfStock).length;
+  useEffect(() => {
+    const timer = setTimeout(load, searchQuery ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [load, searchQuery]);
+
+  // The cards above the table always describe the whole catalogue, not the filtered view,
+  // and they reload after a product is added so the count and the values stay true.
+  const loadCards = useCallback(() => {
+    api.get('/products')
+      .then((res) => setAllRows(res.data || []))
+      .catch(() => { /* the table error is already shown */ });
+  }, []);
+
+  useEffect(() => { loadCards(); }, [loadCards]);
+
+  const sumByCurrency = (list, field) => list.reduce(
+    (acc, p) => {
+      const key = p.currency === 'Kz' ? 'kz' : 'usd';
+      acc[key] += Number(p[field]) || 0;
+      return acc;
+    },
+    { usd: 0, kz: 0 },
+  );
+  const stockValue = sumByCurrency(allRows, 'stockValue');
+  const belowMin = allRows.filter((p) => p.lowStock || Number(p.stock) === 0).length;
 
   const columns = [
     { header: t.product, accessor: 'name' },
     { header: t.cashPrice || 'Cash price', accessor: 'cashPrice' },
     { header: t.creditPrice || 'Credit price', accessor: 'creditPrice' },
     { header: t.wholesalePrice || 'Wholesale price', accessor: 'wholesalePrice' },
-    { header: t.inStockCol || 'In stock', accessor: 'inStock' },
-    { header: t.unitCost || 'Unit cost', accessor: 'unitCost' },
+    { header: t.inStockCol || 'In stock', accessor: 'stock' },
+    { header: t.unitCost || 'Unit cost', accessor: 'cost' },
     { header: t.stockValueAtCost || 'Stock value (at cost)', accessor: 'stockValue' },
   ];
 
   const handleExport = () => {
-    exportToCSV(filtered, columns, 'products-inventory');
+    exportToCSV(
+      rows.map((p) => ({
+        name: p.name,
+        sku: p.sku,
+        currency: p.currency,
+        cashPrice: p.prices?.cash ?? p.price,
+        creditPrice: p.prices?.credit ?? p.price,
+        wholesalePrice: p.prices?.wholesale ?? p.price,
+        stock: p.stock,
+        cost: p.cost,
+        stockValue: p.stockValue,
+      })),
+      columns,
+      'products-inventory',
+    );
     setToast(true);
   };
 
@@ -63,7 +110,6 @@ export default function Products() {
       <div className="flex items-center justify-between opacity-0 animate-slide-up">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold text-gray-900">{t.productsAndInventory}</h1>
-          <span className="text-xs text-gray-400 border border-dashed border-gray-300 rounded px-2 py-0.5">Sample data</span>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={handleExport} className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
@@ -84,21 +130,21 @@ export default function Products() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 opacity-0 animate-slide-up" style={{ animationDelay: '0.05s' }}>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.products || 'Products'}</div>
-          <div className="text-2xl font-bold text-gray-900"><AnimStat value={312} /></div>
+          <div className="text-2xl font-bold text-gray-900"><AnimStat value={allRows.length} /></div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
             <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">USD</span>
             {t.inventoryValueAtCost || 'Inventory value (at cost)'}
           </div>
-          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">USD</span><AnimStat value={111440} />.00</div>
+          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">USD</span><AnimStat value={stockValue.usd} />.00</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover border-l-2 border-l-teal-400">
           <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
             <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">Kz</span>
             {t.inventoryValueAtCost || 'Inventory value (at cost)'}
           </div>
-          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span><AnimStat value={1865000} />.00</div>
+          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span><AnimStat value={stockValue.kz} />.00</div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
           <div className="text-sm text-gray-500 mb-1">{t.belowMinimum || 'Below minimum'}</div>
@@ -161,96 +207,84 @@ export default function Products() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map(p => (
-              <tr key={p.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
-                <td className="py-3 px-4">
-                  <div>
-                    <span className="text-teal-600 font-medium">{p.name}</span>
-                    <span className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${p.currency === 'USD' ? 'bg-gray-100 text-gray-600' : 'bg-teal-50 text-teal-700'}`}>
-                      {p.currency}
-                    </span>
+            {error ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-red-600">
+                  <div className="flex items-center justify-center gap-2">
+                    {error}
+                    <button onClick={load} className="inline-flex items-center gap-1 font-medium text-teal-600">
+                      <RefreshCw className="w-3.5 h-3.5" /> {t.retry}
+                    </button>
                   </div>
-                  <div className="text-xs text-gray-400 mt-0.5">{p.sku}</div>
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
-                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.cashPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
-                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.creditPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
-                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.wholesalePrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums">
-                  <span className={p.outOfStock ? 'text-gray-900' : p.lowStock ? 'text-gray-900' : 'text-gray-900'}>
-                    {p.inStock.toLocaleString()}
-                  </span>
-                  {p.lowStock && <span className="ml-2 text-xs font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">Low</span>}
-                  {p.outOfStock && <span className="ml-2 text-xs font-medium text-red-600 bg-red-50 px-1.5 py-0.5 rounded">Out</span>}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
-                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.unitCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </td>
-                <td className="text-right py-3 px-4 tabular-nums font-medium text-gray-900">
-                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.stockValue.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                 </td>
               </tr>
-            ))}
+            ) : loading ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center">
+                  <span className="inline-block w-5 h-5 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+                </td>
+              </tr>
+            ) : rows.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-gray-400">{t.noData}</td>
+              </tr>
+            ) : (
+              rows.map((p) => {
+                const cash = p.prices?.cash ?? p.price;
+                const credit = p.prices?.credit ?? p.price;
+                const wholesale = p.prices?.wholesale ?? p.price;
+                const out = Number(p.stock) === 0;
+                return (
+                  <tr key={p.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                    <td className="py-3 px-4">
+                      <div>
+                        <span className="text-teal-600 font-medium">{p.name}</span>
+                        <span className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${p.currency === 'USD' ? 'bg-gray-100 text-gray-600' : 'bg-teal-50 text-teal-700'}`}>
+                          {p.currency}
+                        </span>
+                      </div>
+                      <div className="text-xs text-gray-400 mt-0.5">{p.sku}</div>
+                    </td>
+                    <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                      <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{fmtAmount(cash)}
+                    </td>
+                    <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                      <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{fmtAmount(credit)}
+                    </td>
+                    <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                      <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{fmtAmount(wholesale)}
+                    </td>
+                    <td className="text-right py-3 px-4 tabular-nums text-gray-900">
+                      {Number(p.stock || 0).toLocaleString()}
+                      {p.lowStock && !out && <span className="ml-2 text-xs font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">{t.lowStock}</span>}
+                      {out && <span className="ml-2 text-xs font-medium text-red-600 bg-red-50 px-1.5 py-0.5 rounded">{t.outOfStock}</span>}
+                    </td>
+                    <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                      <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{fmtAmount(p.cost)}
+                    </td>
+                    <td className="text-right py-3 px-4 tabular-nums font-medium text-gray-900">
+                      <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{fmtAmount(p.stockValue)}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
 
         {/* Pagination */}
         <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 text-sm text-gray-500">
-          <span>{t.showing} 1–{filtered.length} {t.of} 312</span>
-          <div className="flex items-center gap-1">
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">Prev</button>
-            <button className="px-3 py-1 rounded-lg bg-navy-900 text-white font-medium">1</button>
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">2</button>
-            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">Next</button>
-          </div>
+          <span>{t.showing} {rows.length} {t.of} {total}</span>
         </div>
       </div>
 
       {/* Footer note */}
       <p className="text-xs text-gray-400 opacity-0 animate-slide-up" style={{ animationDelay: '0.2s' }}>
-        Each product has one selling currency and three prices. Inventory value is at cost, not selling price. Creating a product adds no stock; stock comes from opening stock, receipts or returns.
+        Each product has one selling currency and three prices. Inventory value is at cost, not selling price. A new product can carry its opening stock; later stock arrives through receipts and returns.
       </p>
 
-      <Modal open={modal} onClose={() => setModal(false)} title={t.newProduct || 'New product'}>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.product} *</label>
-            <input type="text" placeholder={t.product} className="input-field" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.sku}</label>
-              <input type="text" placeholder="SKU-XXXX" className="input-field" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.sellingCurrency || 'Selling currency'}</label>
-              <select className="input-field">
-                <option>USD</option>
-                <option>Kz</option>
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.cashPrice || 'Cash price'}</label>
-              <input type="text" placeholder="0.00" className="input-field" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.creditPrice || 'Credit price'}</label>
-              <input type="text" placeholder="0.00" className="input-field" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.wholesalePrice || 'Wholesale price'}</label>
-              <input type="text" placeholder="0.00" className="input-field" />
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 italic">{t.formComingSoon}</p>
-        </div>
+      <Modal open={modal} onClose={() => setModal(false)} title={t.newProduct || 'New product'} footer={false}>
+        <NewProductForm onSaved={() => { setModal(false); setToast(true); load(); loadCards(); }} />
       </Modal>
 
       <Toast message={t.exportSuccess} show={toast} onClose={() => setToast(false)} />

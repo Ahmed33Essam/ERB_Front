@@ -1,14 +1,31 @@
 import { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, Bell, ChevronDown, X, ShoppingCart, DollarSign, AlertTriangle, Clock } from 'lucide-react';
+import { Search, Bell, ChevronDown, X, ShoppingCart, DollarSign, AlertTriangle, Clock, LogOut } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../lib/api';
 
-const notificationItems = [
-  { id: 1, icon: ShoppingCart, color: 'text-blue-600 bg-blue-50', titleKey: 'newOrderFrom', detail: 'Ahmed Trading Co.', time: '5', timeKey: 'minutesAgo' },
-  { id: 2, icon: DollarSign, color: 'text-emerald-600 bg-emerald-50', titleKey: 'paymentReceived', detail: 'USD 4,250.00', time: '15', timeKey: 'minutesAgo' },
-  { id: 3, icon: AlertTriangle, color: 'text-amber-600 bg-amber-50', titleKey: 'lowStockAlert', detail: 'Product 5 — 3 units left', time: '1', timeKey: 'hoursAgo' },
-  { id: 4, icon: ShoppingCart, color: 'text-blue-600 bg-blue-50', titleKey: 'newOrderFrom', detail: 'Casa Nova Comercial', time: '2', timeKey: 'hoursAgo' },
-];
+// What each kind of notification looks like in the bell. The list itself comes from the API, so the
+// bell shows the user's real alerts (transfers on the way, low stock, overdue collections, and so on).
+const NOTIFICATION_LOOK = {
+  TRANSFER_INCOMING: { icon: ShoppingCart, color: 'text-blue-600 bg-blue-50' },
+  TRANSFER_DIFFERENCE: { icon: AlertTriangle, color: 'text-amber-600 bg-amber-50' },
+  LOW_STOCK: { icon: AlertTriangle, color: 'text-amber-600 bg-amber-50' },
+  CREDIT_LIMIT_REACHED: { icon: DollarSign, color: 'text-red-600 bg-red-50' },
+  COLLECTION_OVERDUE: { icon: Clock, color: 'text-amber-600 bg-amber-50' },
+  EXPENSE_PENDING: { icon: DollarSign, color: 'text-emerald-600 bg-emerald-50' },
+};
+const lookOf = (type) => NOTIFICATION_LOOK[type] || { icon: Bell, color: 'text-gray-500 bg-gray-100' };
+
+// "5 minutes ago" style, from the moment the alert was created.
+function ageOf(iso, t) {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return t.justNow || 'just now';
+  if (mins < 60) return `${mins} ${t.minutesAgo || 'minutes ago'}`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} ${t.hoursAgo || 'hours ago'}`;
+  return `${Math.round(hours / 24)} ${t.daysAgo || 'days ago'}`;
+}
 
 const searchSuggestions = [
   { label: 'Customers', path: '/customers' },
@@ -25,12 +42,42 @@ export default function Header() {
   const location = useLocation();
   const navigate = useNavigate();
   const { lang, setLang, t } = useLanguage();
+  const { user, logout } = useAuth();
+  const initials = ((user?.fullName || user?.username || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('') || '?').toUpperCase();
+  const roleLabel = user?.role === 'SUPER_ADMIN'
+    ? t.superAdmin
+    : (user?.role || '').replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+  const handleLogout = () => {
+    logout();
+    navigate('/');
+  };
   const [showNotifications, setShowNotifications] = useState(false);
-  const [notifications, setNotifications] = useState(notificationItems);
+  const [notifications, setNotifications] = useState([]);
+  const [unread, setUnread] = useState(0);
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const notifRef = useRef(null);
   const searchRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await api.get('/notifications?limit=20');
+        if (!alive) return;
+        setNotifications(res.data || []);
+        setUnread(Number(res.unread) || 0);
+      } catch {
+        // The bell stays empty rather than showing alerts that are not the user's.
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     function handleClick(e) {
@@ -56,18 +103,34 @@ export default function Header() {
     '/cashboxes': [t.finance, t.cashboxes],
     '/expenses': [t.finance, t.expenses],
     '/reports': [t.reports],
+    // Not a page of its own: it lets a statement page keep the Reports trail.
+    '/statements': [t.reports],
     '/default-ai': [t.defaultAI],
     '/whatsapp-agent': [t.whatsappAgent],
     '/users-permissions': [t.usersPermissions],
   };
 
-  const crumbs = breadcrumbMap[location.pathname] || [t.dashboard];
+  // A detail page keeps the breadcrumb of the list it was opened from.
+  const parentPath = Object.keys(breadcrumbMap).find((p) => p !== '/dashboard' && location.pathname.startsWith(`${p}/`));
+  const crumbs = breadcrumbMap[location.pathname] || (parentPath ? breadcrumbMap[parentPath] : [t.dashboard]);
 
   const filteredSuggestions = searchQuery.trim()
     ? searchSuggestions.filter(s => s.label.toLowerCase().includes(searchQuery.toLowerCase()))
     : searchSuggestions;
 
-  const handleMarkAllRead = () => setNotifications([]);
+  // Opening one alert marks it read; the dot counts what is still unread.
+  const openNotification = async (n) => {
+    if (n.read) return;
+    setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+    setUnread((prev) => Math.max(0, prev - 1));
+    try { await api.post(`/notifications/${n.id}/read`); } catch { /* the next load corrects it */ }
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((x) => ({ ...x, read: true })));
+    setUnread(0);
+    try { await api.post('/notifications/read-all'); } catch { /* the next load corrects it */ }
+  };
 
   return (
     <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 sticky top-0 z-20 animate-fade-in">
@@ -163,7 +226,7 @@ export default function Header() {
             className="relative p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-lg transition-all duration-200"
           >
             <Bell className="w-5 h-5" />
-            {notifications.length > 0 && (
+            {unread > 0 && (
               <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-white" />
             )}
           </button>
@@ -180,21 +243,29 @@ export default function Header() {
               </div>
               <div className="max-h-72 overflow-y-auto">
                 {notifications.length > 0 ? (
-                  notifications.map((n) => (
-                    <div key={n.id} className="flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors border-b border-gray-50 last:border-0">
-                      <div className={`w-8 h-8 rounded-lg ${n.color} flex items-center justify-center shrink-0 mt-0.5`}>
-                        <n.icon className="w-4 h-4" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-900">{t[n.titleKey]}</p>
-                        <p className="text-xs text-gray-500 truncate">{n.detail}</p>
-                        <div className="flex items-center gap-1 mt-1 text-xs text-gray-400">
-                          <Clock className="w-3 h-3" />
-                          <span>{n.time} {t[n.timeKey]}</span>
+                  notifications.map((n) => {
+                    const look = lookOf(n.type);
+                    const Icon = look.icon;
+                    return (
+                      <button
+                        key={n.id}
+                        onClick={() => openNotification(n)}
+                        className={`w-full text-left flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors border-b border-gray-50 last:border-0 ${n.read ? 'opacity-60' : ''}`}
+                      >
+                        <div className={`w-8 h-8 rounded-lg ${look.color} flex items-center justify-center shrink-0 mt-0.5`}>
+                          <Icon className="w-4 h-4" />
                         </div>
-                      </div>
-                    </div>
-                  ))
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-gray-900">{n.title}</p>
+                          {n.entityType ? <p className="text-xs text-gray-500 truncate">{n.entityType}</p> : null}
+                          <div className="flex items-center gap-1 mt-1 text-xs text-gray-400">
+                            <Clock className="w-3 h-3" />
+                            <span>{ageOf(n.createdAt, t)}</span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
                 ) : (
                   <div className="px-4 py-8 text-center text-sm text-gray-400">{t.noNotifications}</div>
                 )}
@@ -203,14 +274,22 @@ export default function Header() {
           )}
         </div>
 
-        <div className="flex items-center gap-2.5 pl-3 border-l border-gray-200 cursor-pointer group">
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-500 to-cyan-500 flex items-center justify-center text-white text-xs font-bold group-hover:shadow-md group-hover:shadow-teal-500/20 transition-shadow">
-            OA
+        <div className="flex items-center gap-2.5 pl-3 border-l border-gray-200">
+          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-500 to-cyan-500 flex items-center justify-center text-white text-xs font-bold">
+            {initials}
           </div>
           <div className="hidden md:block">
-            <div className="text-sm font-medium text-gray-900 leading-tight">Omar Ahmed</div>
-            <div className="text-[11px] text-gray-400">{t.superAdmin}</div>
+            <div className="text-sm font-medium text-gray-900 leading-tight">{user?.fullName || user?.username || ''}</div>
+            <div className="text-[11px] text-gray-400">{roleLabel}</div>
           </div>
+          <button
+            onClick={handleLogout}
+            title={t.logout}
+            aria-label={t.logout}
+            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-lg transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </header>
