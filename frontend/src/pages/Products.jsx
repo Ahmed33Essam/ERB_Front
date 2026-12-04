@@ -1,132 +1,259 @@
 import { useState } from 'react';
-import { Plus, Download, Package, AlertTriangle } from 'lucide-react';
-import DataTable from '../components/DataTable';
-import StatusBadge from '../components/StatusBadge';
+import { Plus, Download, Search, Package } from 'lucide-react';
+import Modal from '../components/Modal';
+import Toast from '../components/Toast';
+import { useLanguage } from '../context/LanguageContext';
+import { exportToCSV } from '../utils/exportCSV';
+import { useAnimatedCounter } from '../utils/useAnimatedCounter';
+
+function AnimStat({ value, prefix = '' }) {
+  const { count, ref } = useAnimatedCounter(value);
+  return <span ref={ref}>{prefix}{count.toLocaleString()}</span>;
+}
 
 const products = [
-  { id: 1, name: 'Samsung Galaxy A54', sku: 'SAM-A54', category: 'Phones', stock: 45, cost: 'USD 220.00', price: 'USD 300.00', status: 'Active' },
-  { id: 2, name: 'iPhone 15 Pro Max', sku: 'APL-15PM', category: 'Phones', stock: 12, cost: 'USD 850.00', price: 'USD 1,000.00', status: 'Active' },
-  { id: 3, name: 'Laptop HP ProBook 450', sku: 'HP-PB450', category: 'Laptops', stock: 8, cost: 'USD 600.00', price: 'USD 800.00', status: 'Active' },
-  { id: 4, name: 'AirPods Pro 2nd Gen', sku: 'APL-APP2', category: 'Accessories', stock: 120, cost: 'USD 150.00', price: 'USD 200.00', status: 'Active' },
-  { id: 5, name: 'iPad Air M2', sku: 'APL-IPAD', category: 'Tablets', stock: 3, cost: 'USD 450.00', price: 'USD 600.00', status: 'Active' },
-  { id: 6, name: 'Samsung Galaxy Tab S9', sku: 'SAM-TS9', category: 'Tablets', stock: 0, cost: 'USD 380.00', price: 'USD 500.00', status: 'Inactive' },
-  { id: 7, name: 'JBL Charge 5 Speaker', sku: 'JBL-CH5', category: 'Audio', stock: 67, cost: 'USD 95.00', price: 'USD 150.00', status: 'Active' },
-  { id: 8, name: 'MacBook Air M3', sku: 'APL-MBA3', category: 'Laptops', stock: 5, cost: 'USD 900.00', price: 'USD 1,100.00', status: 'Active' },
-  { id: 9, name: 'USB-C Hub 7-in-1', sku: 'ACC-HUB7', category: 'Accessories', stock: 200, cost: 'USD 15.00', price: 'USD 35.00', status: 'Active' },
-  { id: 10, name: 'Canon EOS R50 Camera', sku: 'CAN-R50', category: 'Cameras', stock: 2, cost: 'USD 550.00', price: 'USD 750.00', status: 'Active' },
-  { id: 11, name: 'Dell Monitor 27"', sku: 'DEL-M27', category: 'Monitors', stock: 15, cost: 'USD 220.00', price: 'USD 320.00', status: 'Active' },
-  { id: 12, name: 'Logitech MX Master 3S', sku: 'LOG-MX3S', category: 'Accessories', stock: 34, cost: 'USD 70.00', price: 'USD 100.00', status: 'Active' },
+  { id: 1, name: '[Product name 1]', sku: 'SKU-0001', currency: 'USD', cashPrice: 100.00, creditPrice: 95.00, wholesalePrice: 90.00, inStock: 1000, unitCost: 70.00, stockValue: 70000.00 },
+  { id: 2, name: '[Product name 2]', sku: 'SKU-0002', currency: 'Kz', cashPrice: 59000.00, creditPrice: 57000.00, wholesalePrice: 54000.00, inStock: 40, unitCost: 41000.00, stockValue: 1640000.00 },
+  { id: 3, name: '[Product name 3]', sku: 'SKU-0003', currency: 'Kz', cashPrice: 65500.00, creditPrice: 63000.00, wholesalePrice: 60000.00, inStock: 5, unitCost: 45000.00, stockValue: 225000.00, lowStock: true },
+  { id: 4, name: '[Product name 4]', sku: 'SKU-0004', currency: 'USD', cashPrice: 30.80, creditPrice: 29.00, wholesalePrice: 27.50, inStock: 1700, unitCost: 22.00, stockValue: 37400.00 },
+  { id: 5, name: '[Product name 5]', sku: 'SKU-0005', currency: 'Kz', cashPrice: 43000.00, creditPrice: 41500.00, wholesalePrice: 40000.00, inStock: 0, unitCost: 30000.00, stockValue: 0, outOfStock: true },
+  { id: 6, name: '[Product name 6]', sku: 'SKU-0006', currency: 'USD', cashPrice: 15.00, creditPrice: 14.00, wholesalePrice: 13.00, inStock: 320, unitCost: 9.50, stockValue: 3040.00 },
 ];
 
-const columns = [
-  { header: 'Product', accessor: 'name' },
-  { header: 'SKU', accessor: 'sku' },
-  { header: 'Category', accessor: 'category' },
-  {
-    header: 'Stock',
-    accessor: 'stock',
-    align: 'right',
-    render: (row) => (
-      <span className={`flex items-center justify-end gap-1 tabular-nums ${row.stock <= 5 ? 'text-red-600 font-medium' : row.stock <= 20 ? 'text-amber-600' : 'text-gray-900'}`}>
-        {row.stock <= 5 && <AlertTriangle className="w-3.5 h-3.5" />}
-        {row.stock}
-      </span>
-    ),
-  },
-  { header: 'Cost', accessor: 'cost', align: 'right' },
-  { header: 'Price', accessor: 'price', align: 'right' },
-  {
-    header: 'Status',
-    accessor: 'status',
-    render: (row) => <StatusBadge status={row.status} />,
-  },
-];
-
-const categories = ['All', 'Phones', 'Laptops', 'Tablets', 'Accessories', 'Audio', 'Cameras', 'Monitors'];
+function fmt(val, cur) {
+  return `${cur}  ${val.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+}
 
 export default function Products() {
-  const [activeTab, setActiveTab] = useState('products');
-  const [category, setCategory] = useState('All');
+  const [modal, setModal] = useState(false);
+  const [toast, setToast] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [currencyFilter, setCurrencyFilter] = useState('All');
+  const [stockFilter, setStockFilter] = useState('All');
+  const { t } = useLanguage();
 
-  const filtered = category === 'All' ? products : products.filter(p => p.category === category);
+  let filtered = products;
+  if (searchQuery.trim()) {
+    const q = searchQuery.toLowerCase();
+    filtered = filtered.filter(p => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q));
+  }
+  if (currencyFilter !== 'All') filtered = filtered.filter(p => p.currency === currencyFilter);
+  if (stockFilter === 'Low') filtered = filtered.filter(p => p.lowStock);
+  else if (stockFilter === 'Out') filtered = filtered.filter(p => p.outOfStock);
 
-  const lowStock = products.filter(p => p.stock <= 5).length;
-  const outOfStock = products.filter(p => p.stock === 0).length;
-  const totalValue = 'USD 284,500.00';
+  const belowMin = products.filter(p => p.lowStock || p.outOfStock).length;
+
+  const columns = [
+    { header: t.product, accessor: 'name' },
+    { header: t.cashPrice || 'Cash price', accessor: 'cashPrice' },
+    { header: t.creditPrice || 'Credit price', accessor: 'creditPrice' },
+    { header: t.wholesalePrice || 'Wholesale price', accessor: 'wholesalePrice' },
+    { header: t.inStockCol || 'In stock', accessor: 'inStock' },
+    { header: t.unitCost || 'Unit cost', accessor: 'unitCost' },
+    { header: t.stockValueAtCost || 'Stock value (at cost)', accessor: 'stockValue' },
+  ];
+
+  const handleExport = () => {
+    exportToCSV(filtered, columns, 'products-inventory');
+    setToast(true);
+  };
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between opacity-0 animate-slide-up">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Products & Inventory</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{products.length} products &middot; {lowStock} low stock &middot; {outOfStock} out of stock</p>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold text-gray-900">{t.productsAndInventory}</h1>
+          <span className="text-xs text-gray-400 border border-dashed border-gray-300 rounded px-2 py-0.5">Sample data</span>
         </div>
         <div className="flex items-center gap-2">
-          <button className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+          <button onClick={handleExport} className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
             <Download className="w-4 h-4" />
-            Export
+            Excel
           </button>
-          <button className="flex items-center gap-1.5 px-4 py-2 text-sm btn-primary">
+          <button className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+            {t.openingStock || 'Opening stock'}
+          </button>
+          <button onClick={() => setModal(true)} className="flex items-center gap-1.5 px-4 py-2 text-sm btn-primary">
             <Plus className="w-4 h-4" />
-            Add Product
+            {t.newProduct || 'New product'}
           </button>
         </div>
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 opacity-0 animate-slide-up" style={{ animationDelay: '0.05s' }}>
-        {[
-          { label: 'Total Products', value: products.length, color: 'text-blue-600 bg-blue-50' },
-          { label: 'Total Stock Value', value: totalValue, color: 'text-teal-600 bg-teal-50' },
-          { label: 'Low Stock', value: lowStock, color: 'text-amber-600 bg-amber-50' },
-          { label: 'Out of Stock', value: outOfStock, color: 'text-red-600 bg-red-50' },
-        ].map((s) => (
-          <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
-            <div className="text-sm text-gray-500 mb-1">{s.label}</div>
-            <div className={`text-xl font-bold ${s.color.split(' ')[0]}`}>{s.value}</div>
+        <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
+          <div className="text-sm text-gray-500 mb-1">{t.products || 'Products'}</div>
+          <div className="text-2xl font-bold text-gray-900"><AnimStat value={312} /></div>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
+          <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">USD</span>
+            {t.inventoryValueAtCost || 'Inventory value (at cost)'}
           </div>
-        ))}
+          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">USD</span><AnimStat value={111440} />.00</div>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover border-l-2 border-l-teal-400">
+          <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <span className="text-xs font-medium text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">Kz</span>
+            {t.inventoryValueAtCost || 'Inventory value (at cost)'}
+          </div>
+          <div className="text-2xl font-bold text-gray-900"><span className="text-sm text-gray-400 font-normal mr-1">Kz</span><AnimStat value={1865000} />.00</div>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-200 p-4 card-hover">
+          <div className="text-sm text-gray-500 mb-1">{t.belowMinimum || 'Below minimum'}</div>
+          <div className="w-8 h-8 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-lg font-bold">{belowMin}</div>
+        </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-1 bg-gray-100 rounded-lg p-0.5 w-fit opacity-0 animate-slide-up" style={{ animationDelay: '0.1s' }}>
-        {['products', 'stock'].map((tab) => (
+      {/* Filters */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 opacity-0 animate-slide-up" style={{ animationDelay: '0.1s' }}>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.search}</label>
+            <div className="relative">
+              <input
+                type="text"
+                placeholder={t.nameOrSku || 'Name or SKU'}
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="input-field"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.sellingCurrency || 'Selling currency'}</label>
+            <select value={currencyFilter} onChange={e => setCurrencyFilter(e.target.value)} className="input-field">
+              <option value="All">{t.all}</option>
+              <option value="USD">USD</option>
+              <option value="Kz">Kz</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.stockStatus || 'Stock status'}</label>
+            <select value={stockFilter} onChange={e => setStockFilter(e.target.value)} className="input-field">
+              <option value="All">{t.all}</option>
+              <option value="Low">{t.lowStock}</option>
+              <option value="Out">{t.outOfStock}</option>
+            </select>
+          </div>
           <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`px-4 py-1.5 text-sm font-medium rounded-md capitalize transition-all duration-200 ${
-              activeTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-            }`}
+            onClick={() => { /* filters are already reactive */ }}
+            className="px-6 py-2.5 text-sm font-medium text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all"
           >
-            {tab === 'products' ? 'Products List' : 'Stock Summary'}
+            {t.apply || 'Apply'}
           </button>
-        ))}
+        </div>
       </div>
 
-      {/* Category filter */}
-      <div className="flex gap-2 flex-wrap opacity-0 animate-slide-up" style={{ animationDelay: '0.15s' }}>
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setCategory(cat)}
-            className={`px-3 py-1 text-sm rounded-full transition-all duration-200 ${
-              category === cat
-                ? 'bg-navy-900 text-white'
-                : 'text-gray-600 bg-white border border-gray-200 hover:border-gray-300'
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
+      {/* Table */}
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden opacity-0 animate-slide-up" style={{ animationDelay: '0.15s' }}>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-gray-200 bg-gray-50/50">
+              <th className="text-left py-3 px-4 font-medium text-gray-500">{t.product}</th>
+              <th className="text-right py-3 px-4 font-medium text-gray-500">{t.cashPrice || 'Cash price'}</th>
+              <th className="text-right py-3 px-4 font-medium text-gray-500">{t.creditPrice || 'Credit price'}</th>
+              <th className="text-right py-3 px-4 font-medium text-gray-500">{t.wholesalePrice || 'Wholesale price'}</th>
+              <th className="text-right py-3 px-4 font-medium text-gray-500">{t.inStockCol || 'In stock'}</th>
+              <th className="text-right py-3 px-4 font-medium text-gray-500">{t.unitCost || 'Unit cost'}</th>
+              <th className="text-right py-3 px-4 font-medium text-gray-500">{t.stockValueAtCost || 'Stock value (at cost)'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map(p => (
+              <tr key={p.id} className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                <td className="py-3 px-4">
+                  <div>
+                    <span className="text-teal-600 font-medium">{p.name}</span>
+                    <span className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${p.currency === 'USD' ? 'bg-gray-100 text-gray-600' : 'bg-teal-50 text-teal-700'}`}>
+                      {p.currency}
+                    </span>
+                  </div>
+                  <div className="text-xs text-gray-400 mt-0.5">{p.sku}</div>
+                </td>
+                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.cashPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </td>
+                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.creditPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </td>
+                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.wholesalePrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </td>
+                <td className="text-right py-3 px-4 tabular-nums">
+                  <span className={p.outOfStock ? 'text-gray-900' : p.lowStock ? 'text-gray-900' : 'text-gray-900'}>
+                    {p.inStock.toLocaleString()}
+                  </span>
+                  {p.lowStock && <span className="ml-2 text-xs font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">Low</span>}
+                  {p.outOfStock && <span className="ml-2 text-xs font-medium text-red-600 bg-red-50 px-1.5 py-0.5 rounded">Out</span>}
+                </td>
+                <td className="text-right py-3 px-4 tabular-nums text-gray-600">
+                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.unitCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </td>
+                <td className="text-right py-3 px-4 tabular-nums font-medium text-gray-900">
+                  <span className="text-xs text-gray-400 mr-1">{p.currency}</span>{p.stockValue.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {/* Pagination */}
+        <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 text-sm text-gray-500">
+          <span>{t.showing} 1–{filtered.length} {t.of} 312</span>
+          <div className="flex items-center gap-1">
+            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">Prev</button>
+            <button className="px-3 py-1 rounded-lg bg-navy-900 text-white font-medium">1</button>
+            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">2</button>
+            <button className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500">Next</button>
+          </div>
+        </div>
       </div>
 
-      <div className="opacity-0 animate-slide-up" style={{ animationDelay: '0.2s' }}>
-        <DataTable
-          columns={columns}
-          data={filtered}
-          searchPlaceholder="Search products..."
-        />
-      </div>
+      {/* Footer note */}
+      <p className="text-xs text-gray-400 opacity-0 animate-slide-up" style={{ animationDelay: '0.2s' }}>
+        Each product has one selling currency and three prices. Inventory value is at cost, not selling price. Creating a product adds no stock; stock comes from opening stock, receipts or returns.
+      </p>
+
+      <Modal open={modal} onClose={() => setModal(false)} title={t.newProduct || 'New product'}>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.product} *</label>
+            <input type="text" placeholder={t.product} className="input-field" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.sku}</label>
+              <input type="text" placeholder="SKU-XXXX" className="input-field" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.sellingCurrency || 'Selling currency'}</label>
+              <select className="input-field">
+                <option>USD</option>
+                <option>Kz</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.cashPrice || 'Cash price'}</label>
+              <input type="text" placeholder="0.00" className="input-field" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.creditPrice || 'Credit price'}</label>
+              <input type="text" placeholder="0.00" className="input-field" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.wholesalePrice || 'Wholesale price'}</label>
+              <input type="text" placeholder="0.00" className="input-field" />
+            </div>
+          </div>
+          <p className="text-xs text-gray-400 italic">{t.formComingSoon}</p>
+        </div>
+      </Modal>
+
+      <Toast message={t.exportSuccess} show={toast} onClose={() => setToast(false)} />
     </div>
   );
 }

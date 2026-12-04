@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, User, Lock } from 'lucide-react';
+import { Eye, EyeOff, User, Lock, LogIn } from 'lucide-react';
 import AuthLayout from '../components/AuthLayout';
 import Logo from '../components/Logo';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function SignIn() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
   const navigate = useNavigate();
+  const { t } = useLanguage();
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -21,18 +23,18 @@ export default function SignIn() {
         <div className="flex justify-center mb-6">
           <Logo variant="light" size="lg" />
         </div>
-        <h2 className="text-2xl font-bold text-gray-900 mb-1">Welcome Back</h2>
-        <p className="text-sm text-gray-500">Sign in to your account to continue</p>
+        <h2 className="text-2xl font-bold text-gray-900 mb-1">{t.welcomeBack}</h2>
+        <p className="text-sm text-gray-500">{t.signInToAccount}</p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5 animate-stagger">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">Username</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.username}</label>
           <div className="relative group">
             <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
             <input
               type="text"
-              placeholder="Enter your username"
+              placeholder={t.enterUsername}
               value={form.username}
               onChange={(e) => setForm({ ...form, username: e.target.value })}
               className="input-field pl-10"
@@ -41,12 +43,12 @@ export default function SignIn() {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">{t.password}</label>
           <div className="relative group">
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-gray-400 group-focus-within:text-teal-500 transition-colors" />
             <input
               type={showPassword ? 'text' : 'password'}
-              placeholder="Enter your password"
+              placeholder={t.enterPassword}
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               className="input-field pl-10 pr-10"
@@ -75,10 +77,10 @@ export default function SignIn() {
                 </svg>
               )}
             </div>
-            <span className="text-sm text-gray-600">Remember me</span>
+            <span className="text-sm text-gray-600">{t.rememberMe}</span>
           </label>
           <Link to="/forgot-password" className="text-sm text-teal-600 hover:text-teal-700 font-medium transition-colors">
-            Forgot your password?
+            {t.forgotPassword}
           </Link>
         </div>
 
@@ -86,15 +88,15 @@ export default function SignIn() {
           type="submit"
           className="w-full py-2.5 btn-primary flex items-center justify-center gap-2"
         >
-          <Lock className="w-4 h-4" />
-          Sign In
+          <LogIn className="w-4 h-4" />
+          {t.signIn}
         </button>
       </form>
 
       <p className="text-center text-sm text-gray-500 mt-6">
-        Don't have an account?{' '}
+        {t.noAccount}{' '}
         <Link to="/signup" className="text-teal-600 hover:text-teal-700 font-medium transition-colors">
-          Sign Up
+          {t.signUp}
         </Link>
       </p>
     </AuthLayout>

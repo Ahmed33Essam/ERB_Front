@@ -1,19 +1,28 @@
 import { useState } from 'react';
-import { Search, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Filter } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Filter, X } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function DataTable({ columns, data, searchPlaceholder = 'Search...', onRowClick, actions }) {
   const [search, setSearch] = useState('');
   const [sortCol, setSortCol] = useState(null);
   const [sortDir, setSortDir] = useState('asc');
   const [page, setPage] = useState(1);
+  const [showFilters, setShowFilters] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all');
   const perPage = 10;
+  const { t } = useLanguage();
 
-  const filtered = data.filter((row) =>
-    columns.some((col) => {
+  const statusCol = columns.find(c => c.accessor === 'status');
+  const statuses = statusCol ? [...new Set(data.map(r => r.status))] : [];
+
+  const filtered = data.filter((row) => {
+    const matchesSearch = columns.some((col) => {
       const val = col.accessor ? row[col.accessor] : '';
       return String(val).toLowerCase().includes(search.toLowerCase());
-    })
-  );
+    });
+    const matchesStatus = statusFilter === 'all' || row.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
 
   const sorted = sortCol !== null
     ? [...filtered].sort((a, b) => {
@@ -53,10 +62,45 @@ export default function DataTable({ columns, data, searchPlaceholder = 'Search..
         </div>
         <div className="flex items-center gap-2">
           {actions}
-          <button className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
-            <Filter className="w-3.5 h-3.5" />
-            Filters
-          </button>
+          {statusFilter !== 'all' && (
+            <span className="flex items-center gap-1 px-2.5 py-1 bg-teal-50 text-teal-700 text-xs font-medium rounded-full">
+              {statusFilter}
+              <button onClick={() => { setStatusFilter('all'); setPage(1); }} className="ml-0.5 hover:text-teal-900">
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+          <div className="relative">
+            <button
+              onClick={() => setShowFilters(!showFilters)}
+              className={`flex items-center gap-1.5 px-3 py-2 text-sm border rounded-lg transition-colors ${
+                showFilters ? 'text-teal-600 border-teal-200 bg-teal-50' : 'text-gray-600 border-gray-200 hover:bg-gray-50'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              {t.filters}
+            </button>
+            {showFilters && statuses.length > 0 && (
+              <div className="absolute right-0 top-full mt-1.5 w-44 bg-white rounded-lg border border-gray-200 shadow-lg z-30 py-1">
+                <div className="px-3 py-1.5 text-xs font-semibold text-gray-400 uppercase">{t.status}</div>
+                <button
+                  onClick={() => { setStatusFilter('all'); setPage(1); setShowFilters(false); }}
+                  className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${statusFilter === 'all' ? 'text-teal-600 bg-teal-50 font-medium' : 'text-gray-600 hover:bg-gray-50'}`}
+                >
+                  {t.all}
+                </button>
+                {statuses.map(s => (
+                  <button
+                    key={s}
+                    onClick={() => { setStatusFilter(s); setPage(1); setShowFilters(false); }}
+                    className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${statusFilter === s ? 'text-teal-600 bg-teal-50 font-medium' : 'text-gray-600 hover:bg-gray-50'}`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -104,7 +148,7 @@ export default function DataTable({ columns, data, searchPlaceholder = 'Search..
             {pageData.length === 0 && (
               <tr>
                 <td colSpan={columns.length} className="px-4 py-12 text-center text-sm text-gray-400">
-                  No results found
+                  {t.noResults}
                 </td>
               </tr>
             )}
@@ -115,7 +159,7 @@ export default function DataTable({ columns, data, searchPlaceholder = 'Search..
       {/* Pagination */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
         <span className="text-sm text-gray-500">
-          Showing {((page - 1) * perPage) + 1}–{Math.min(page * perPage, sorted.length)} of {sorted.length}
+          {t.showing} {((page - 1) * perPage) + 1}–{Math.min(page * perPage, sorted.length)} {t.of} {sorted.length}
         </span>
         <div className="flex items-center gap-1">
           <button
