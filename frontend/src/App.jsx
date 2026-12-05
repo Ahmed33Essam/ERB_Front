@@ -16,6 +16,11 @@ import SupplierDetail from './pages/SupplierDetail';
 import Products from './pages/Products';
 import PurchasingContainers from './pages/PurchasingContainers';
 import WorkerTransfers from './pages/WorkerTransfers';
+import WarehouseTransfers from './pages/WarehouseTransfers';
+import Proformas from './pages/Proformas';
+import StockOpenings from './pages/StockOpenings';
+import Settings from './pages/Settings';
+import Warehouses from './pages/Warehouses';
 import ProductExchange from './pages/ProductExchange';
 import SalesInvoices from './pages/SalesInvoices';
 import InvoiceDetail from './pages/InvoiceDetail';
@@ -28,6 +33,7 @@ import Reports from './pages/Reports';
 import DefaultAI from './pages/DefaultAI';
 import WhatsAppAgent from './pages/WhatsAppAgent';
 import UsersPermissions from './pages/UsersPermissions';
+import AuditLog from './pages/AuditLog';
 
 function App() {
   return (
@@ -51,7 +57,11 @@ function App() {
               <Route path="/products" element={<Products />} />
               <Route path="/purchasing" element={<PurchasingContainers />} />
               <Route path="/worker-transfers" element={<WorkerTransfers />} />
+              <Route path="/warehouse-transfers" element={<WarehouseTransfers />} />
+              <Route path="/stock-openings" element={<StockOpenings />} />
+              <Route path="/warehouses" element={<Warehouses />} />
               <Route path="/product-exchange" element={<ProductExchange />} />
+              <Route path="/proformas" element={<Proformas />} />
               <Route path="/sales-invoices" element={<SalesInvoices />} />
               <Route path="/sales-invoices/:id" element={<InvoiceDetail />} />
               <Route path="/returns" element={<Returns />} />
@@ -63,6 +73,8 @@ function App() {
               <Route path="/default-ai" element={<DefaultAI />} />
               <Route path="/whatsapp-agent" element={<WhatsAppAgent />} />
               <Route path="/users-permissions" element={<UsersPermissions />} />
+              <Route path="/audit-log" element={<AuditLog />} />
+              <Route path="/settings" element={<Settings />} />
               </Route>
             </Route>
           </Routes>

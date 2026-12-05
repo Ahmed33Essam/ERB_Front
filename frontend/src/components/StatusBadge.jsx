@@ -1,3 +1,32 @@
+import { useLanguage } from '../context/LanguageContext';
+
+// Arabic labels for the status values the API returns, so a badge never shows English inside an
+// Arabic screen. Unknown values fall back to whatever the API sent.
+const arLabels = {
+  draft: 'مسودة',
+  posted: 'مرحّل',
+  cancelled: 'ملغى',
+  'in transit': 'في الطريق',
+  received: 'مستلم',
+  partial: 'جزئي',
+  completed: 'مكتمل',
+  pending: 'معلّق',
+  active: 'نشط',
+  inactive: 'موقوف',
+  arrived: 'وصل',
+  cleared: 'تم التخليص',
+  paid: 'مدفوع',
+  unpaid: 'غير مدفوع',
+  processing: 'قيد التنفيذ',
+  suspended: 'موقوف',
+  converted: 'محوّل',
+  expired: 'منتهي',
+  open: 'مفتوح',
+  resolved: 'تمت التسوية',
+  'written off': 'مشطوب',
+  'under review': 'تحت المراجعة',
+};
+
 const variants = {
   active: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
   inactive: 'bg-gray-50 text-gray-600 ring-gray-500/20',
@@ -16,13 +45,15 @@ const variants = {
   suspended: 'bg-red-50 text-red-700 ring-red-600/20',
 };
 
-export default function StatusBadge({ status }) {
-  const key = status.toLowerCase();
+export default function StatusBadge({ status, label: labelProp }) {
+  const { lang } = useLanguage();
+  const key = String(status).toLowerCase();
   const classes = variants[key] || variants.inactive;
+  const label = labelProp || (lang === 'ar' ? arLabels[key] || status : status);
 
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${classes}`}>
-      {status}
+    <span className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${classes}`}>
+      {label}
     </span>
   );
 }

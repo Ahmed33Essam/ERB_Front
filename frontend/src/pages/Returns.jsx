@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Plus, Download, Info, RefreshCw } from 'lucide-react';
 import Modal from '../components/Modal';
 import NewReturnForm from '../components/NewReturnForm';
+import PurchaseReturnsTab from '../components/PurchaseReturnsTab';
 import Toast from '../components/Toast';
 import { useLanguage } from '../context/LanguageContext';
 import { api, errorText } from '../lib/api';
@@ -39,6 +40,7 @@ const settlementBadge = {
 
 export default function Returns() {
   const [modal, setModal] = useState(false);
+  const [tab, setTab] = useState('customer');
   const [toast, setToast] = useState('');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -70,6 +72,38 @@ export default function Returns() {
     { header: t.settlement, accessor: 'settlement' },
   ];
 
+  // Customer returns and purchase returns live on one screen, the same way collections and supplier
+  // payments do: the tab decides which list the page is showing.
+  const tabBar = (
+    <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1 w-fit">
+      {[
+        { key: 'customer', label: t.salesReturns || 'Sales returns' },
+        { key: 'purchase', label: t.purchaseReturns || 'Purchase returns' },
+      ].map((x) => (
+        <button
+          key={x.key}
+          onClick={() => setTab(x.key)}
+          className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all duration-200 ${tab === x.key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+        >
+          {x.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (tab === 'purchase') {
+    return (
+      <div className="space-y-5">
+        <div className="opacity-0 animate-slide-up">
+          <h1 className="text-2xl font-bold text-gray-900">{t.returns}</h1>
+          <p className="text-sm text-gray-500 mt-0.5">{t.trackReturns || 'Track customer and supplier returns'}</p>
+        </div>
+        {tabBar}
+        <PurchaseReturnsTab />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between opacity-0 animate-slide-up">
@@ -90,6 +124,8 @@ export default function Returns() {
           </button>
         </div>
       </div>
+
+      {tabBar}
 
       {/* Info banner */}
       <div className="flex items-start gap-3 bg-blue-50 border border-blue-200 rounded-xl p-4 opacity-0 animate-slide-up" style={{ animationDelay: '0.05s' }}>

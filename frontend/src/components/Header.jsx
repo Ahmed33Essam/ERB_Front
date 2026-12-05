@@ -90,6 +90,12 @@ export default function Header() {
 
   const breadcrumbMap = {
     '/dashboard': [t.dashboard],
+    '/audit-log': [t.auditLog || 'Audit Log'],
+    '/warehouse-transfers': [t.inventoryPurchasing, t.warehouseTransfers || 'Warehouse Transfers'],
+    '/proformas': [t.sales, t.proformas || 'Proformas'],
+    '/stock-openings': [t.inventoryPurchasing, t.stockOpenings || 'Opening Stock'],
+    '/settings': [t.settings || 'Settings'],
+    '/warehouses': [t.inventoryPurchasing, t.warehouses || 'Warehouses'],
     '/customers': [t.relations, t.customers],
     '/customers/new': [t.relations, t.customers, t.newCustomer],
     '/suppliers': [t.relations, t.suppliers],

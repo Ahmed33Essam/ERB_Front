@@ -1,17 +1,19 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Building2, Package, Ship, ArrowLeftRight, Repeat,
-  FileText, RotateCcw, Wallet, Landmark, Receipt, BarChart3, Sparkles,
-  MessageCircle, Shield, ChevronLeft, ChevronRight
+  FileText, FileSignature, RotateCcw, Wallet, Landmark, Receipt, BarChart3, Sparkles,
+  MessageCircle, Shield, ScrollText, Warehouse, Boxes, Settings as SettingsIcon, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import Logo from './Logo';
 import { useSidebar } from '../context/SidebarContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 
 export default function Sidebar() {
   const { collapsed, toggle } = useSidebar();
   const { t, lang } = useLanguage();
   const location = useLocation();
+  const { user } = useAuth();
   const isRTL = lang === 'ar';
 
   const navSections = [
@@ -26,10 +28,14 @@ export default function Sidebar() {
       { icon: Package, label: t.productsInventory, path: '/products' },
       { icon: Ship, label: t.purchasingContainers, path: '/purchasing' },
       { icon: ArrowLeftRight, label: t.workerTransfers, path: '/worker-transfers' },
+      { icon: Warehouse, label: t.warehouseTransfers || 'Warehouse Transfers', path: '/warehouse-transfers' },
+      { icon: Boxes, label: t.stockOpenings || 'Opening Stock', path: '/stock-openings' },
+      { icon: Warehouse, label: t.warehouses || 'Warehouses', path: '/warehouses' },
       { icon: Repeat, label: t.productExchange, path: '/product-exchange' },
     ]},
     { label: t.sales, items: [
       { icon: FileText, label: t.salesInvoices, path: '/sales-invoices' },
+      { icon: FileSignature, label: t.proformas || 'Proformas', path: '/proformas' },
       { icon: RotateCcw, label: t.returns, path: '/returns' },
     ]},
     { label: t.finance, items: [
@@ -46,8 +52,11 @@ export default function Sidebar() {
     ]},
   ];
 
+  // The audit log is SUPER_ADMIN only, so the entry is not shown to anyone else.
   const bottomItems = [
+    { icon: SettingsIcon, label: t.settings || 'Settings', path: '/settings' },
     { icon: Shield, label: t.usersPermissions, path: '/users-permissions' },
+    ...(user?.role === 'SUPER_ADMIN' ? [{ icon: ScrollText, label: t.auditLog || 'Audit Log', path: '/audit-log' }] : []),
   ];
 
   return (
