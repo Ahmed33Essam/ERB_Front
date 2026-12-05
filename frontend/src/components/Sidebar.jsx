@@ -8,6 +8,7 @@ import Logo from './Logo';
 import { useSidebar } from '../context/SidebarContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { canSeePage } from '../lib/access';
 
 export default function Sidebar() {
   const { collapsed, toggle } = useSidebar();
@@ -52,12 +53,17 @@ export default function Sidebar() {
     ]},
   ];
 
-  // The audit log is SUPER_ADMIN only, so the entry is not shown to anyone else.
+  // Every entry is filtered through the same rules the route guard uses, so the sidebar and the addresses agree.
+  // A section whose entries are all hidden is dropped rather than left as an empty heading.
+  const sections = navSections
+    .map((section) => ({ ...section, items: section.items.filter((item) => canSeePage(user, item.path)) }))
+    .filter((section) => section.items.length > 0);
+
   const bottomItems = [
     { icon: SettingsIcon, label: t.settings || 'Settings', path: '/settings' },
     { icon: Shield, label: t.usersPermissions, path: '/users-permissions' },
-    ...(user?.role === 'SUPER_ADMIN' ? [{ icon: ScrollText, label: t.auditLog || 'Audit Log', path: '/audit-log' }] : []),
-  ];
+    { icon: ScrollText, label: t.auditLog || 'Audit Log', path: '/audit-log' },
+  ].filter((item) => canSeePage(user, item.path));
 
   return (
     <aside
@@ -77,7 +83,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
-        {navSections.map((section, si) => (
+        {sections.map((section, si) => (
           <div key={si} className={si > 0 ? 'mt-4' : ''}>
             {section.label && !collapsed && (
               <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-widest text-gray-500">

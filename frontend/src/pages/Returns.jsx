@@ -5,6 +5,8 @@ import NewReturnForm from '../components/NewReturnForm';
 import PurchaseReturnsTab from '../components/PurchaseReturnsTab';
 import Toast from '../components/Toast';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { canSeePurchaseReturns } from '../lib/access';
 import { api, errorText } from '../lib/api';
 import { fmtAmount } from '../lib/money';
 import { exportToCSV } from '../utils/exportCSV';
@@ -46,6 +48,10 @@ export default function Returns() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
+  // The purchase returns list is a narrower role list than sales returns: a sales user is refused by the API,
+  // so the tab is not offered to them at all.
+  const purchaseTab = canSeePurchaseReturns(user);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,7 +84,7 @@ export default function Returns() {
     <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1 w-fit">
       {[
         { key: 'customer', label: t.salesReturns || 'Sales returns' },
-        { key: 'purchase', label: t.purchaseReturns || 'Purchase returns' },
+        ...(purchaseTab ? [{ key: 'purchase', label: t.purchaseReturns || 'Purchase returns' }] : []),
       ].map((x) => (
         <button
           key={x.key}

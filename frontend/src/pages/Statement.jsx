@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Printer, RefreshCw } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { api, errorText } from '../lib/api';
 import { fmtAmount, moneyText } from '../lib/money';
 
@@ -37,6 +38,7 @@ const supplierAmount = (en) => {
 export default function Statement() {
   const { party, id } = useParams();
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
   const L = (key, en) => (t && typeof t[key] === 'string' && t[key] ? t[key] : en);
   const isSupplier = party === 'suppliers';
   const base = isSupplier ? '/suppliers' : '/customers';
@@ -92,7 +94,7 @@ export default function Statement() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-4 no-print">
         <div className="flex items-center gap-3">
           <Link to="/reports" className="p-2 text-gray-500 border border-gray-200 rounded-lg hover:bg-gray-50">
             <ArrowLeft size={18} />
@@ -117,7 +119,7 @@ export default function Statement() {
 
       {error && <div className="px-4 py-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg">{error}</div>}
 
-      <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-wrap items-end gap-3">
+      <div className="no-print bg-white rounded-xl border border-gray-200 p-4 flex flex-wrap items-end gap-3">
         <label className="text-sm text-gray-600">
           <span className="block mb-1 text-xs text-gray-500">{L('from', 'From')}</span>
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="px-3 py-2 text-sm border border-gray-200 rounded-lg" />
@@ -132,7 +134,7 @@ export default function Statement() {
         )}
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="print-keep grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl border border-gray-200 p-4">
           <div className="text-xs text-gray-500 mb-1">{isSupplier ? L('weOwe', 'We owe') : L('balance', 'Balance')}</div>
           <div className="text-lg font-bold text-gray-900">{money(balances)}</div>
@@ -166,8 +168,8 @@ export default function Statement() {
         )}
       </div>
 
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+      <div className="print-card bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="no-print px-4 py-3 border-b border-gray-100 flex items-center justify-between">
           <span className="text-sm font-semibold text-gray-800">{L('entries', 'Entries')}</span>
           <span className="text-xs text-gray-500">{entries.length} {entries.length === 1 ? L('row', 'row') : L('rows', 'rows')}</span>
         </div>
@@ -175,8 +177,24 @@ export default function Statement() {
           <div className="p-10 text-center text-sm text-gray-500">{L('noStatement', 'Nothing on this statement yet.')}</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="print-table w-full text-sm">
               <thead>
+                {/* A thead repeats on every printed page, so the company and party block rides with it. */}
+                <tr className="print-only print-head-row">
+                  <th colSpan={7} className="print-head">
+                    <div className="print-company">{(user && user.companyName) || 'DEFAULT'}</div>
+                    <div className="print-meta">
+                      {(isSupplier
+                        ? (lang === 'ar' ? 'كشف حساب مورد' : 'Supplier statement')
+                        : (lang === 'ar' ? 'كشف حساب عميل' : 'Customer statement'))}
+                      {name ? ` · ${name}` : ''}{partyRow && partyRow.code ? ` · ${partyRow.code}` : ''}
+                    </div>
+                    <div className="print-meta">
+                      {lang === 'ar' ? 'الفترة' : 'Period'}: {from || (lang === 'ar' ? 'البداية' : 'beginning')} — {to || (lang === 'ar' ? 'اليوم' : 'today')}
+                      {' · '}{lang === 'ar' ? 'طُبع في' : 'Printed'}: {new Date().toISOString().slice(0, 10)}
+                    </div>
+                  </th>
+                </tr>
                 <tr className="text-left text-xs text-gray-500 bg-gray-50">
                   <th className="px-4 py-2 font-medium">{L('date', 'Date')}</th>
                   <th className="px-4 py-2 font-medium">{L('kind', 'Kind')}</th>

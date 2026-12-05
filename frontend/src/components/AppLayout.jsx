@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router-dom';
+import RequireAccess from './RequireAccess';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import { useSidebar } from '../context/SidebarContext';
@@ -19,7 +20,9 @@ export default function AppLayout() {
       >
         <Header />
         <main className="p-6 animate-fade-in">
-          <Outlet />
+          <RequireAccess>
+            <Outlet />
+          </RequireAccess>
         </main>
       </div>
     </div>

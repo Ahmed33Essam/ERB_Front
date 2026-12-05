@@ -116,3 +116,187 @@
     @apply flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all duration-200 cursor-pointer;
   }
 }
+
+/* -----------------------------------------------------------------------------------------------------------
+   Paper. A statement is printed to A4, so the screen's shell (sidebar, header, filters, buttons) is dropped,
+   the table keeps its header on every page, and a row or the totals block never splits across a page break.
+   ----------------------------------------------------------------------------------------------------------- */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm 16mm;
+  }
+
+  html,
+  body,
+  .min-h-screen {
+    background: #fff !important;
+  }
+
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  /* AppLayout keeps the page beside the sidebar with an inline margin; on paper there is no sidebar. */
+  .min-h-screen > div {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-head {
+    border: 0 !important;
+    border-bottom: 1pt solid #333 !important;
+    background: #fff !important;
+    text-align: left !important;
+    padding: 0 0 5pt 0 !important;
+  }
+
+  .print-head-row {
+    display: table-row;
+  }
+
+  /* the repeated header row carries no cell borders of its own */
+  .print-table thead tr.print-head-row th {
+    border: 0 !important;
+    border-bottom: 1pt solid #333 !important;
+  }
+
+  .print-company {
+    font-size: 14pt;
+    font-weight: 700;
+    color: #111;
+  }
+
+  .print-meta {
+    font-size: 9.5pt;
+    color: #333;
+    margin-top: 2pt;
+  }
+
+  /* Cards and the table lose their rounded screen chrome and print as plain paper. */
+  /* The card around the table must be free to break between rows, or the whole table is pushed to a new page. */
+  .print-card {
+    border: 1pt solid #bbb !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+
+  .print-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 9.5pt;
+  }
+
+  /* the header row repeats on every printed page */
+  .print-table thead {
+    display: table-header-group;
+  }
+
+  .print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 0.5pt solid #b5b5b5 !important;
+    padding: 3pt 5pt !important;
+    vertical-align: top;
+  }
+
+  .print-table thead th {
+    background: #f1f1f1 !important;
+    color: #111 !important;
+    font-weight: 600;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-table td:first-child,
+  .print-table th:first-child {
+    white-space: nowrap;
+  }
+
+  /* the horizontal scroller is a screen affordance; on paper the table must not be clipped */
+  .overflow-x-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  .print-keep {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* a printed link should not grow the URL after it */
+  a[href]::after {
+    content: none !important;
+  }
+}
+
+@media screen {
+  .print-only {
+    display: none;
+  }
+}
+
+@media print {
+  /* Fixed column widths so the reference and the money columns never wrap on paper. */
+  .print-table thead th:nth-child(1),
+  .print-table tbody td:nth-child(1) { width: 10%; white-space: nowrap; }
+  .print-table thead th:nth-child(2),
+  .print-table tbody td:nth-child(2) { width: 10%; }
+  .print-table thead th:nth-child(3),
+  .print-table tbody td:nth-child(3) { width: 16%; white-space: nowrap; }
+  .print-table thead th:nth-child(4),
+  .print-table tbody td:nth-child(4) { width: 11%; }
+  .print-table thead th:nth-child(5),
+  .print-table tbody td:nth-child(5) { width: 12%; white-space: nowrap; }
+  .print-table thead th:nth-child(6),
+  .print-table tbody td:nth-child(6) { width: 12%; white-space: nowrap; }
+  .print-table thead th:nth-child(7),
+  .print-table tbody td:nth-child(7) { width: 19%; }
+}
+
+@media print {
+  /* The summary cards sit side by side on paper and their figures must stay inside the card. */
+  .print-keep {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 6pt !important;
+  }
+  .print-keep > div {
+    padding: 5pt 7pt !important;
+  }
+  .print-keep .text-lg {
+    font-size: 11pt !important;
+    line-height: 1.2 !important;
+  }
+  .print-table thead th:nth-child(7),
+  .print-table tbody td:nth-child(7) { width: 24%; }
+  .print-table thead th:nth-child(2),
+  .print-table tbody td:nth-child(2) { width: 9%; }
+  .print-table thead th:nth-child(4),
+  .print-table tbody td:nth-child(4) { width: 10%; }
+}
+
+@media print {
+  /* Fixed layout makes the column widths above authoritative instead of the longest cell deciding. */
+  .print-table {
+    table-layout: fixed;
+  }
+  .print-table tbody td {
+    overflow-wrap: break-word;
+  }
+}
